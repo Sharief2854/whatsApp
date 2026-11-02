@@ -44,10 +44,16 @@ const msgNumbersSection = document.getElementById('msgNumbersSection');
 const msgGroupsSection = document.getElementById('msgGroupsSection');
 const msgGroupSearch = document.getElementById('msgGroupSearch');
 const groupChecklist = document.getElementById('groupChecklist');
+const selectedGroupsContainer = document.getElementById('selectedGroupsContainer');
 const selectedGroupsCount = document.getElementById('selectedGroupsCount');
+const selectedGroupsCountBadge = document.getElementById('selectedGroupsCountBadge');
+const availableGroupsCountText = document.getElementById('availableGroupsCountText');
+const clearAllSelectedGroupsBtn = document.getElementById('clearAllSelectedGroupsBtn');
 const messageBody = document.getElementById('messageBody');
 const sendBtn = document.getElementById('sendBtn');
 const stopSendBtn = document.getElementById('stopSendBtn');
+
+const selectedMsgGroups = new Map(); // id -> { id, name, participantsCount }
 
 // Electron Auto-Updater notification handling
 if (window.electronAPI && window.electronAPI.onUpdateAvailable) {
@@ -225,6 +231,7 @@ async function fetchGroups() {
       }
       filterGroups();
       renderGroupChecklist(allGroups);
+      renderSelectedMsgGroups();
       appendLog(`Loaded ${allGroups.length} groups.`, 'success');
     } else {
       appendLog(`Error fetching groups: ${data.error}`, 'error');
@@ -274,6 +281,22 @@ function selectGroup(group) {
     groupComboboxInput.value = '';
     if (groupClearBtn) groupClearBtn.classList.add('d-none');
     if (groupSelectedBadge) groupSelectedBadge.classList.add('d-none');
+  }
+
+  // Update Tab 1 Right Display Card
+  const tab1SelectedGroupName = document.getElementById('tab1SelectedGroupName');
+  const tab1SelectedGroupMembers = document.getElementById('tab1SelectedGroupMembers');
+  const tab1GroupSelectedInfo = document.getElementById('tab1GroupSelectedInfo');
+  const tab1NoGroupSelected = document.getElementById('tab1NoGroupSelected');
+
+  if (group) {
+    if (tab1SelectedGroupName) tab1SelectedGroupName.textContent = group.name;
+    if (tab1SelectedGroupMembers) tab1SelectedGroupMembers.textContent = `${group.participantsCount || 0} total members`;
+    if (tab1GroupSelectedInfo) tab1GroupSelectedInfo.classList.remove('d-none');
+    if (tab1NoGroupSelected) tab1NoGroupSelected.classList.add('d-none');
+  } else {
+    if (tab1GroupSelectedInfo) tab1GroupSelectedInfo.classList.add('d-none');
+    if (tab1NoGroupSelected) tab1NoGroupSelected.classList.remove('d-none');
   }
 
   // Update item selection state in list
@@ -609,44 +632,145 @@ function toggleMsgTargetType() {
     if (stepTitle) stepTitle.textContent = 'Select Groups to Broadcast to';
     if (countryCodeCol) countryCodeCol.style.display = 'none';
     renderGroupChecklist(allGroups);
+    renderSelectedMsgGroups();
   }
 }
 
 function renderGroupChecklist(groups) {
-  if (!groups.length) {
-    groupChecklist.innerHTML = '<div class="text-muted small">No groups found</div>';
+  if (!groupChecklist) return;
+
+  if (availableGroupsCountText) {
+    availableGroupsCountText.textContent = `${(groups || []).length} of ${allGroups.length} groups`;
+  }
+
+  if (!groups || !groups.length) {
+    groupChecklist.innerHTML = '<div class="text-muted small p-3 text-center"><i class="bi bi-search me-1"></i>No matching groups found</div>';
     return;
   }
 
   let html = '';
   groups.forEach(g => {
+    const isChecked = selectedMsgGroups.has(g.id);
     html += `
-      <div class="form-check py-1">
-        <input class="form-check-input group-checkbox" type="checkbox" value="${g.id}" data-name="${g.name}" id="chk_${g.id}" onchange="updateSelectedGroupsCount()">
-        <label class="form-check-label small" for="chk_${g.id}">
-          ${g.name} <span class="text-muted">(${g.participantsCount || 0} members)</span>
-        </label>
+      <div class="bulk-group-row ${isChecked ? 'selected' : ''}" data-id="${g.id}">
+        <div class="form-check m-0 d-flex align-items-center gap-2">
+          <input class="form-check-input group-checkbox m-0" type="checkbox" value="${g.id}" id="chk_${g.id}" ${isChecked ? 'checked' : ''}>
+          <label class="form-check-label small fw-semibold text-dark text-truncate" for="chk_${g.id}" style="max-width: 220px; cursor: pointer;">
+            ${escapeHtml(g.name)}
+          </label>
+        </div>
+        <span class="badge bg-light text-secondary border font-monospace" style="font-size: 0.72rem;">
+          <i class="bi bi-people me-1"></i>${g.participantsCount || 0}
+        </span>
       </div>
     `;
   });
   groupChecklist.innerHTML = html;
-  updateSelectedGroupsCount();
+
+  // Add click handlers on row to toggle selection smoothly
+  groupChecklist.querySelectorAll('.bulk-group-row').forEach(row => {
+    row.addEventListener('click', (e) => {
+      const chk = row.querySelector('.group-checkbox');
+      const gId = row.getAttribute('data-id');
+      const group = allGroups.find(x => x.id === gId);
+      if (!group) return;
+
+      if (e.target !== chk) {
+        chk.checked = !chk.checked;
+      }
+      if (chk.checked) {
+        selectedMsgGroups.set(group.id, group);
+        row.classList.add('selected');
+      } else {
+        selectedMsgGroups.delete(group.id);
+        row.classList.remove('selected');
+      }
+      renderSelectedMsgGroups();
+    });
+  });
+}
+
+function renderSelectedMsgGroups() {
+  if (!selectedGroupsContainer) return;
+
+  const count = selectedMsgGroups.size;
+  if (selectedGroupsCountBadge) selectedGroupsCountBadge.textContent = count;
+  if (selectedGroupsCount) selectedGroupsCount.textContent = `${count} group${count === 1 ? '' : 's'} selected`;
+  if (clearAllSelectedGroupsBtn) {
+    if (count > 0) clearAllSelectedGroupsBtn.classList.remove('d-none');
+    else clearAllSelectedGroupsBtn.classList.add('d-none');
+  }
+
+  if (count === 0) {
+    selectedGroupsContainer.innerHTML = `
+      <div class="text-center text-muted py-4 small">
+        <i class="bi bi-inbox fs-3 d-block text-secondary mb-1"></i>
+        No groups selected yet.<br>Check groups on the left.
+      </div>
+    `;
+    return;
+  }
+
+  let html = '';
+  selectedMsgGroups.forEach(group => {
+    html += `
+      <div class="bulk-selected-item" data-id="${group.id}">
+        <div class="d-flex align-items-center gap-2 min-w-0" style="overflow: hidden;">
+          <i class="bi bi-check-circle-fill text-success" style="font-size: 0.85rem;"></i>
+          <span class="small fw-semibold text-dark text-truncate" title="${escapeHtml(group.name)}">
+            ${escapeHtml(group.name)}
+          </span>
+          <span class="badge bg-light text-muted border font-monospace flex-shrink-0" style="font-size: 0.68rem;">
+            ${group.participantsCount || 0}
+          </span>
+        </div>
+        <button type="button" class="bulk-remove-btn" title="Remove group" onclick="removeSelectedMsgGroup('${group.id}')">
+          <i class="bi bi-x"></i>
+        </button>
+      </div>
+    `;
+  });
+  selectedGroupsContainer.innerHTML = html;
+}
+
+function removeSelectedMsgGroup(groupId) {
+  selectedMsgGroups.delete(groupId);
+  // Update checkbox on the left if currently visible in the DOM
+  const chk = document.getElementById(`chk_${groupId}`);
+  if (chk) {
+    chk.checked = false;
+    const row = chk.closest('.bulk-group-row');
+    if (row) row.classList.remove('selected');
+  }
+  renderSelectedMsgGroups();
 }
 
 function filterMsgGroupChecklist() {
   const query = (msgGroupSearch.value || '').toLowerCase().trim();
+  if (!query) {
+    renderGroupChecklist(allGroups);
+    return;
+  }
   const filtered = allGroups.filter(g => (g.name || '').toLowerCase().includes(query));
   renderGroupChecklist(filtered);
 }
 
 function selectAllMsgGroups(check) {
-  document.querySelectorAll('.group-checkbox').forEach(cb => cb.checked = check);
-  updateSelectedGroupsCount();
-}
+  const query = (msgGroupSearch && msgGroupSearch.value ? msgGroupSearch.value.trim().toLowerCase() : '');
+  const activeList = query ? allGroups.filter(g => (g.name || '').toLowerCase().includes(query)) : allGroups;
 
-function updateSelectedGroupsCount() {
-  const count = document.querySelectorAll('.group-checkbox:checked').length;
-  selectedGroupsCount.textContent = `${count} groups selected`;
+  if (check) {
+    activeList.forEach(g => selectedMsgGroups.set(g.id, g));
+  } else {
+    if (query) {
+      activeList.forEach(g => selectedMsgGroups.delete(g.id));
+    } else {
+      selectedMsgGroups.clear();
+    }
+  }
+
+  renderGroupChecklist(activeList);
+  renderSelectedMsgGroups();
 }
 
 async function startBulkSend() {
@@ -657,11 +781,11 @@ async function startBulkSend() {
   const targetType = targetRadioGroups.checked ? 'groups' : 'numbers';
 
   if (targetType === 'groups') {
-    const checked = document.querySelectorAll('.group-checkbox:checked');
-    if (!checked.length) return alert('Please select at least one group to message.');
-    checked.forEach(cb => {
-      targets.push({ id: cb.value, name: cb.getAttribute('data-name') });
-    });
+    if (selectedMsgGroups.size === 0) return alert('Please select at least one group to message.');
+    targets = Array.from(selectedMsgGroups.values()).map(g => ({
+      id: g.id,
+      name: g.name
+    }));
   } else {
     const isPasteActive = document.querySelector('#pane-msg .nav-pills .nav-link.active').getAttribute('data-bs-target') === '#msg-paste-pill';
     targets = await extractNumbers(isPasteActive ? 'paste' : 'file', 'msgNumbersTextArea', 'msgFileInput', 'msgDefaultCountryCode');
