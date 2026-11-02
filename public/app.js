@@ -328,13 +328,35 @@ async function stopBulkAdd() {
 }
 
 // --- TAB 2: BULK MESSAGING LOGIC ---
+function selectMsgType(type) {
+  if (type === 'numbers') {
+    targetRadioNumbers.checked = true;
+  } else {
+    targetRadioGroups.checked = true;
+  }
+  toggleMsgTargetType();
+}
+
 function toggleMsgTargetType() {
+  const cardNumbers = document.getElementById('cardRadioNumbers');
+  const cardGroups = document.getElementById('cardRadioGroups');
+  const stepTitle = document.getElementById('recipientStepTitle');
+  const countryCodeCol = document.getElementById('msgCountryCodeCol');
+
   if (targetRadioNumbers.checked) {
     msgNumbersSection.style.display = 'block';
     msgGroupsSection.style.display = 'none';
+    if (cardNumbers) cardNumbers.classList.add('selected');
+    if (cardGroups) cardGroups.classList.remove('selected');
+    if (stepTitle) stepTitle.textContent = 'Input Phone Numbers';
+    if (countryCodeCol) countryCodeCol.style.display = 'block';
   } else {
     msgNumbersSection.style.display = 'none';
     msgGroupsSection.style.display = 'block';
+    if (cardNumbers) cardNumbers.classList.remove('selected');
+    if (cardGroups) cardGroups.classList.add('selected');
+    if (stepTitle) stepTitle.textContent = 'Select Groups to Broadcast to';
+    if (countryCodeCol) countryCodeCol.style.display = 'none';
     renderGroupChecklist(allGroups);
   }
 }

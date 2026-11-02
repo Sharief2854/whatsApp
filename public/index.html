@@ -7,45 +7,97 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <style>
+    :root {
+      --wa-teal: #008069;
+      --wa-dark-teal: #006653;
+      --wa-light: #f0f2f5;
+    }
     body {
       background-color: #f1f5f9;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       min-height: 100vh;
+      color: #1e293b;
     }
     .header-bar {
-      background: #008069;
+      background: var(--wa-teal);
       color: white;
-      padding: 14px 24px;
+      padding: 14px 28px;
       box-shadow: 0 2px 4px rgba(0,0,0,0.08);
     }
+    .main-container {
+      max-width: 1020px;
+      margin: 0 auto;
+    }
     .card {
-      border: none;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+      background: #ffffff;
+    }
+    .feature-nav {
+      background: #e2e8f0;
       border-radius: 12px;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+      padding: 5px;
+      display: inline-flex;
+      width: 100%;
     }
-    .main-nav .nav-link {
-      font-size: 1rem;
+    .feature-nav .nav-link {
+      flex: 1;
+      text-align: center;
+      font-size: 0.95rem;
       font-weight: 600;
-      color: #64748b;
-      padding: 12px 20px;
+      color: #475569;
+      padding: 10px 18px;
+      border-radius: 9px;
       border: none;
-      border-bottom: 3px solid transparent;
-      border-radius: 0;
+      transition: all 0.2s ease;
     }
-    .main-nav .nav-link.active {
-      color: #008069;
-      background: transparent;
-      border-bottom: 3px solid #008069;
+    .feature-nav .nav-link.active {
+      color: var(--wa-teal);
+      background: #ffffff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.08);
     }
-    .main-nav .nav-link:hover:not(.active) {
+    .feature-nav .nav-link:hover:not(.active) {
       color: #0f172a;
+    }
+    .step-number {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--wa-teal);
+      color: white;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.85rem;
+      font-weight: bold;
+      flex-shrink: 0;
+    }
+    .step-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .step-title {
+      font-size: 1rem;
+      font-weight: 700;
+      margin: 0;
+      color: #0f172a;
+    }
+    .step-box {
+      background: #f8fafc;
+      border: 1px solid #edf2f7;
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 18px;
     }
     .log-box {
       background: #0f172a;
       color: #38bdf8;
       font-family: 'Consolas', 'Courier New', Courier, monospace;
-      font-size: 0.85rem;
-      height: 280px;
+      font-size: 0.82rem;
+      height: 220px;
       overflow-y: auto;
       border-radius: 8px;
       padding: 12px;
@@ -72,27 +124,25 @@
     .group-checklist {
       max-height: 220px;
       overflow-y: auto;
-      border: 1px solid #e2e8f0;
-      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
       padding: 8px 12px;
       background: #ffffff;
     }
-    .scanner-card {
-      border-radius: 16px;
-      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.04);
+    .recipient-type-card {
+      border: 2px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px 16px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      background: #ffffff;
     }
-    .step-badge {
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      background: #008069;
-      color: white;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.85rem;
-      font-weight: bold;
-      flex-shrink: 0;
+    .recipient-type-card:hover {
+      border-color: var(--wa-teal);
+    }
+    .recipient-type-card.selected {
+      border-color: var(--wa-teal);
+      background: #f0fdf4;
     }
   </style>
 </head>
@@ -100,16 +150,16 @@
 
   <!-- Top Navbar Header -->
   <div class="header-bar d-flex justify-content-between align-items-center">
-    <div class="d-flex align-items-center gap-2">
-      <i class="bi bi-whatsapp fs-3"></i>
+    <div class="d-flex align-items-center gap-3">
+      <i class="bi bi-whatsapp fs-2"></i>
       <div>
         <h5 class="m-0 fw-bold">WhatsApp Automation Hub</h5>
-        <small class="opacity-75">Safe Bulk Add to Group & Bulk Messaging &bull; <span class="badge bg-light text-success fw-bold">Developed by Sharief</span></small>
+        <small class="opacity-75">Bulk Ingestion & Messaging &bull; <span class="badge bg-light text-success fw-bold">Developed by Sharief</span></small>
       </div>
     </div>
-    <div class="d-flex align-items-center gap-2">
+    <div class="d-flex align-items-center gap-3">
       <div id="connectionStatusBadge">
-        <span class="badge bg-secondary px-3 py-2"><i class="bi bi-hourglass-split"></i> Initializing...</span>
+        <span class="badge bg-secondary px-3 py-2"><i class="bi bi-hourglass-split me-1"></i> Initializing...</span>
       </div>
       <button id="headerLogoutBtn" class="btn btn-outline-light btn-sm d-none" onclick="logoutSession()">
         <i class="bi bi-box-arrow-right me-1"></i> Logout
@@ -130,14 +180,14 @@
   <div id="scannerView" class="container py-5">
     <div class="row justify-content-center">
       <div class="col-lg-10 col-xl-9">
-        <div class="card scanner-card p-4 p-md-5 bg-white">
+        <div class="card p-4 p-md-5 bg-white shadow-sm">
           
           <div class="text-center mb-4">
             <div class="d-inline-flex align-items-center justify-content-center bg-success bg-opacity-10 text-success rounded-circle mb-3" style="width: 70px; height: 70px;">
               <i class="bi bi-qr-code-scan fs-1"></i>
             </div>
             <h3 class="fw-bold text-dark">Log In to WhatsApp</h3>
-            <p class="text-muted mb-0">Scan the QR code below using WhatsApp on your phone to get started</p>
+            <p class="text-muted mb-0">Scan the QR code below with WhatsApp on your phone to get started</p>
           </div>
 
           <div class="row g-4 align-items-center mt-2">
@@ -147,7 +197,7 @@
               <h6 class="fw-bold mb-3 text-dark"><i class="bi bi-phone me-2 text-success"></i>How to scan:</h6>
               
               <div class="d-flex align-items-start gap-3 mb-3">
-                <span class="step-badge">1</span>
+                <span class="step-number">1</span>
                 <div>
                   <div class="fw-semibold text-dark">Open WhatsApp</div>
                   <small class="text-muted">Launch the WhatsApp application on your smartphone.</small>
@@ -155,7 +205,7 @@
               </div>
 
               <div class="d-flex align-items-start gap-3 mb-3">
-                <span class="step-badge">2</span>
+                <span class="step-number">2</span>
                 <div>
                   <div class="fw-semibold text-dark">Go to Linked Devices</div>
                   <small class="text-muted">Tap <strong>Menu <i class="bi bi-three-dots-vertical"></i></strong> on Android or <strong>Settings <i class="bi bi-gear-fill"></i></strong> on iPhone &rarr; select <strong>Linked Devices</strong>.</small>
@@ -163,7 +213,7 @@
               </div>
 
               <div class="d-flex align-items-start gap-3 mb-3">
-                <span class="step-badge">3</span>
+                <span class="step-number">3</span>
                 <div>
                   <div class="fw-semibold text-dark">Link a Device</div>
                   <small class="text-muted">Tap the <strong>Link a device</strong> button.</small>
@@ -171,16 +221,16 @@
               </div>
 
               <div class="d-flex align-items-start gap-3 mb-4">
-                <span class="step-badge">4</span>
+                <span class="step-number">4</span>
                 <div>
                   <div class="fw-semibold text-dark">Scan the QR Code</div>
-                  <small class="text-muted">Point your phone's camera at the QR code on the right to connect.</small>
+                  <small class="text-muted">Point your camera at this QR code on the right.</small>
                 </div>
               </div>
 
               <div class="alert alert-light border small text-muted mb-0 d-flex align-items-center gap-2">
                 <i class="bi bi-shield-check text-success fs-5"></i>
-                <span>Your session stays saved on this computer. You won't need to scan again next time.</span>
+                <span>Your login stays saved permanently on this computer. You won't have to scan again.</span>
               </div>
             </div>
 
@@ -213,249 +263,325 @@
   <!-- ========================================== -->
   <!-- 2. DASHBOARD PAGE (Visible when logged in) -->
   <!-- ========================================== -->
-  <div id="dashboardView" class="container-fluid py-4 px-4 d-none">
-    <div class="row g-4">
-      
-      <!-- Left Column: Target Group & Session Info -->
-      <div class="col-lg-3">
-        
-        <!-- Target Group Selection Card -->
-        <div class="card p-3 mb-3">
-          <h6 class="fw-bold text-dark mb-2"><i class="bi bi-people-fill text-primary me-2"></i>Target Group</h6>
-          <small class="text-muted d-block mb-3">Choose the group you want to manage or add members to:</small>
+  <div id="dashboardView" class="container py-4 d-none">
+    <div class="main-container">
 
-          <!-- Search Input for Groups -->
-          <div class="mb-3">
-            <label class="form-label small text-muted mb-1">Search Group:</label>
-            <div class="input-group input-group-sm">
-              <span class="input-group-text"><i class="bi bi-search"></i></span>
-              <input type="text" id="groupSearchInput" class="form-control" placeholder="Type group name..." oninput="filterGroups()">
-            </div>
-          </div>
-          
-          <div class="mb-3">
-            <label class="form-label small text-muted mb-1">Select Group:</label>
-            <select id="groupSelect" class="form-select form-select-sm">
-              <option value="">-- Choose Target Group --</option>
-            </select>
-            <small id="groupCountText" class="text-muted mt-1 d-block" style="font-size: 0.75rem;"></small>
-          </div>
-
-          <button id="refreshGroupsBtn" class="btn btn-light btn-sm w-100 border" onclick="fetchGroups()">
-            <i class="bi bi-arrow-repeat me-1"></i> Reload Groups List
-          </button>
-        </div>
-
-        <!-- Session Controls Card -->
-        <div class="card p-3 mb-3">
-          <h6 class="fw-bold text-dark mb-2"><i class="bi bi-person-check-fill text-success me-2"></i>Account & Session</h6>
-          <p class="text-muted small mb-3">Connected to WhatsApp Web. You can add participants or send messages.</p>
-          
-          <div class="d-grid gap-2">
-            <button id="logoutBtn" class="btn btn-outline-danger btn-sm" onclick="logoutSession()">
-              <i class="bi bi-box-arrow-right me-1"></i> Logout WhatsApp
-            </button>
-          </div>
-        </div>
-
-        <!-- Safety Tips -->
-        <div class="card p-3">
-          <h6 class="fw-bold text-dark mb-2"><i class="bi bi-shield-check text-success me-2"></i>Account Safety Tips</h6>
-          <ul class="text-muted small ps-3 mb-0" style="line-height: 1.6;">
-            <li>Keep delays between <strong>8–15s</strong> when adding numbers.</li>
-            <li>Send messages in reasonable batches to avoid spam detection.</li>
-            <li>Make sure you are an Admin of groups you add members to.</li>
-          </ul>
-        </div>
-      </div>
-
-      <!-- Right Column: Navigation Tabs & Actions -->
-      <div class="col-lg-9">
-        
-        <!-- Navigation Pills -->
-        <ul class="nav main-nav border-bottom mb-3" id="mainTab" role="tablist">
-          <li class="nav-item" role="presentation">
+      <!-- Top Feature Switcher Tabs -->
+      <div class="card p-2 mb-4">
+        <ul class="nav feature-nav" id="mainTab" role="tablist">
+          <li class="nav-item flex-grow-1" role="presentation">
             <button class="nav-link active" id="tab-add" data-bs-toggle="tab" data-bs-target="#pane-add" type="button" role="tab">
-              <i class="bi bi-person-plus-fill me-1 text-success"></i> Bulk Add to Group
+              <i class="bi bi-person-plus-fill me-2 fs-5"></i> Add Members to Group
             </button>
           </li>
-          <li class="nav-item" role="presentation">
+          <li class="nav-item flex-grow-1" role="presentation">
             <button class="nav-link" id="tab-msg" data-bs-toggle="tab" data-bs-target="#pane-msg" type="button" role="tab">
-              <i class="bi bi-chat-dots-fill me-1 text-primary"></i> Bulk Send Messages
+              <i class="bi bi-chat-dots-fill me-2 fs-5"></i> Bulk Send Messages
             </button>
           </li>
         </ul>
+      </div>
 
-        <div class="tab-content" id="mainTabContent">
-          
-          <!-- TAB 1: BULK ADD TO GROUP -->
-          <div class="tab-pane fade show active" id="pane-add" role="tabpanel">
-            <div class="card p-4 mb-4">
-              <h5 class="fw-bold mb-3 text-dark">Add Bulk Numbers into a WhatsApp Group</h5>
+      <!-- Tab Content Area -->
+      <div class="tab-content" id="mainTabContent">
+        
+        <!-- ========================================== -->
+        <!-- TAB 1: ADD MEMBERS TO GROUP (All in one flow) -->
+        <!-- ========================================== -->
+        <div class="tab-pane fade show active" id="pane-add" role="tabpanel">
+          <div class="card p-4 p-md-4 mb-4">
+            
+            <div class="d-flex justify-content-between align-items-center mb-3">
+              <div>
+                <h4 class="fw-bold m-0 text-dark">Add Members to WhatsApp Group</h4>
+                <small class="text-muted">Select a target group where you are Admin and add bulk numbers automatically.</small>
+              </div>
+              <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 px-3 py-2">
+                <i class="bi bi-shield-check me-1"></i> Admin Direct Add
+              </span>
+            </div>
 
-              <!-- Input Options -->
-              <div class="mb-3">
-                <label class="form-label small fw-semibold">1. Input Phone Numbers</label>
-                <ul class="nav nav-pills nav-fill mb-2" id="addInputTabs" role="tablist">
-                  <li class="nav-item"><button class="nav-link active py-1 small" data-bs-toggle="pill" data-bs-target="#add-paste-pill" type="button">Paste Numbers</button></li>
-                  <li class="nav-item"><button class="nav-link py-1 small" data-bs-toggle="pill" data-bs-target="#add-file-pill" type="button">Upload Excel / CSV</button></li>
-                </ul>
+            <hr class="mt-2 mb-4">
 
-                <div class="tab-content">
-                  <div class="tab-pane fade show active" id="add-paste-pill">
-                    <textarea id="numbersTextArea" class="form-control" rows="4" placeholder="Enter phone numbers with country code (one per line or comma-separated)&#10;e.g.&#10;919876543210&#10;919876543211"></textarea>
-                  </div>
-                  <div class="tab-pane fade" id="add-file-pill">
-                    <input class="form-control" type="file" id="fileInput" accept=".csv, .xlsx, .xls">
-                    <small class="text-muted">Extracts numbers automatically from columns or headers.</small>
+            <!-- Step 1: Target Group Selection (Right inside the flow!) -->
+            <div class="step-box">
+              <div class="step-header">
+                <span class="step-number">1</span>
+                <h6 class="step-title">Select Target WhatsApp Group</h6>
+              </div>
+              
+              <div class="row g-2 align-items-center">
+                <div class="col-md-5">
+                  <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                    <input type="text" id="groupSearchInput" class="form-control" placeholder="Search your group name..." oninput="filterGroups()">
                   </div>
                 </div>
+                <div class="col-md-5">
+                  <select id="groupSelect" class="form-select form-select-sm">
+                    <option value="">-- Choose Target Group --</option>
+                  </select>
+                </div>
+                <div class="col-md-2">
+                  <button id="refreshGroupsBtn" class="btn btn-outline-secondary btn-sm w-100" onclick="fetchGroups()" title="Reload group list">
+                    <i class="bi bi-arrow-repeat me-1"></i> Reload
+                  </button>
+                </div>
+              </div>
+              <small id="groupCountText" class="text-muted mt-2 d-block" style="font-size: 0.78rem;"></small>
+            </div>
+
+            <!-- Step 2: Contact Numbers Input -->
+            <div class="step-box">
+              <div class="step-header">
+                <span class="step-number">2</span>
+                <h6 class="step-title">Input Phone Numbers to Add</h6>
               </div>
 
-              <!-- Settings -->
-              <div class="row g-3 bg-light p-3 rounded mb-3">
+              <ul class="nav nav-pills mb-3" id="addInputTabs" role="tablist">
+                <li class="nav-item">
+                  <button class="nav-link active py-1 px-3 small" data-bs-toggle="pill" data-bs-target="#add-paste-pill" type="button">
+                    <i class="bi bi-pencil-square me-1"></i> Paste Numbers
+                  </button>
+                </li>
+                <li class="nav-item">
+                  <button class="nav-link py-1 px-3 small" data-bs-toggle="pill" data-bs-target="#add-file-pill" type="button">
+                    <i class="bi bi-file-earmark-spreadsheet me-1"></i> Upload Excel / CSV
+                  </button>
+                </li>
+              </ul>
+
+              <div class="tab-content">
+                <div class="tab-pane fade show active" id="add-paste-pill">
+                  <textarea id="numbersTextArea" class="form-control" rows="4" placeholder="Enter numbers with country code (e.g. 919876543210)&#10;One number per line or separated by commas"></textarea>
+                  <small class="text-muted mt-1 d-block">Tip: You can paste numbers with or without spaces, commas, or plus signs.</small>
+                </div>
+                <div class="tab-pane fade" id="add-file-pill">
+                  <input class="form-control" type="file" id="fileInput" accept=".csv, .xlsx, .xls">
+                  <small class="text-muted mt-1 d-block">Upload any Excel sheet (.xlsx, .xls) or CSV file containing phone numbers.</small>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 3: Pacing & Execution -->
+            <div class="step-box mb-4">
+              <div class="step-header">
+                <span class="step-number">3</span>
+                <h6 class="step-title">Anti-Ban Pacing & Safe Settings</h6>
+              </div>
+
+              <div class="row g-3">
                 <div class="col-md-6">
                   <label class="form-label small fw-semibold">Default Country Code</label>
                   <input type="text" id="defaultCountryCode" class="form-control form-control-sm" value="91">
-                  <small class="text-muted" style="font-size: 0.75rem;">Prepended if not provided (e.g. 91)</small>
+                  <small class="text-muted" style="font-size: 0.75rem;">Automatically prepended if numbers are only 10 digits</small>
                 </div>
                 <div class="col-md-6">
-                  <label class="form-label small fw-semibold">Delay Between Adds (Seconds)</label>
+                  <label class="form-label small fw-semibold">Delay Between Additions (Seconds)</label>
                   <input type="number" id="delaySeconds" class="form-control form-control-sm" value="10" min="4" max="60">
-                  <small class="text-muted" style="font-size: 0.75rem;">Protects account from spam rate-limits</small>
+                  <small class="text-muted" style="font-size: 0.75rem;">Recommended: <strong>8 to 15s</strong> to protect your account from spam rate-limits</small>
                 </div>
-              </div>
-
-              <!-- Action Buttons -->
-              <div class="d-flex gap-2">
-                <button id="startBtn" class="btn btn-success flex-grow-1" onclick="startBulkAdd()">
-                  <i class="bi bi-play-fill me-1"></i> Start Adding Members
-                </button>
-                <button id="stopBtn" class="btn btn-danger" onclick="stopBulkAdd()" disabled>
-                  <i class="bi bi-stop-fill me-1"></i> Stop
-                </button>
               </div>
             </div>
+
+            <!-- Action Buttons -->
+            <div class="d-flex gap-2">
+              <button id="startBtn" class="btn btn-success btn-lg flex-grow-1 fw-semibold py-2" onclick="startBulkAdd()">
+                <i class="bi bi-play-circle-fill me-2 fs-5"></i> Start Adding Members
+              </button>
+              <button id="stopBtn" class="btn btn-danger btn-lg px-4" onclick="stopBulkAdd()" disabled>
+                <i class="bi bi-stop-circle-fill me-1"></i> Stop
+              </button>
+            </div>
+
           </div>
+        </div>
 
-          <!-- TAB 2: BULK SEND MESSAGES -->
-          <div class="tab-pane fade" id="pane-msg" role="tabpanel">
-            <div class="card p-4 mb-4">
-              <h5 class="fw-bold mb-3 text-dark">Send Bulk Messages (to Groups or Numbers)</h5>
+        <!-- ========================================== -->
+        <!-- TAB 2: BULK SEND MESSAGES -->
+        <!-- ========================================== -->
+        <div class="tab-pane fade" id="pane-msg" role="tabpanel">
+          <div class="card p-4 p-md-4 mb-4">
+            
+            <div class="d-flex justify-content-between align-items-center mb-3">
+              <div>
+                <h4 class="fw-bold m-0 text-dark">Send Bulk Messages</h4>
+                <small class="text-muted">Broadcast announcements or custom messages to multiple phone numbers or groups.</small>
+              </div>
+              <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 px-3 py-2">
+                <i class="bi bi-broadcast me-1"></i> Multi-Broadcast
+              </span>
+            </div>
 
-              <!-- Mode Selection -->
-              <div class="mb-3">
-                <label class="form-label small fw-semibold">1. Choose Recipient Type</label>
-                <div class="d-flex gap-3">
-                  <div class="form-check">
-                    <input class="form-check-input" type="radio" name="msgTargetRadio" id="targetRadioNumbers" value="numbers" checked onchange="toggleMsgTargetType()">
-                    <label class="form-check-label fw-semibold" for="targetRadioNumbers">Individual Phone Numbers</label>
-                  </div>
-                  <div class="form-check">
-                    <input class="form-check-input" type="radio" name="msgTargetRadio" id="targetRadioGroups" value="groups" onchange="toggleMsgTargetType()">
-                    <label class="form-check-label fw-semibold" for="targetRadioGroups">Multiple WhatsApp Groups</label>
+            <hr class="mt-2 mb-4">
+
+            <!-- Step 1: Choose Target Type -->
+            <div class="step-box">
+              <div class="step-header">
+                <span class="step-number">1</span>
+                <h6 class="step-title">Choose Recipient Type</h6>
+              </div>
+
+              <div class="row g-3">
+                <div class="col-md-6">
+                  <div class="recipient-type-card selected" id="cardRadioNumbers" onclick="selectMsgType('numbers')">
+                    <div class="form-check">
+                      <input class="form-check-input" type="radio" name="msgTargetRadio" id="targetRadioNumbers" value="numbers" checked onchange="toggleMsgTargetType()">
+                      <label class="form-check-label fw-bold text-dark d-block" for="targetRadioNumbers">
+                        <i class="bi bi-phone-fill me-1 text-primary"></i> Individual Phone Numbers
+                      </label>
+                      <small class="text-muted d-block mt-1">Send direct private messages to individual client numbers</small>
+                    </div>
                   </div>
                 </div>
+                <div class="col-md-6">
+                  <div class="recipient-type-card" id="cardRadioGroups" onclick="selectMsgType('groups')">
+                    <div class="form-check">
+                      <input class="form-check-input" type="radio" name="msgTargetRadio" id="targetRadioGroups" value="groups" onchange="toggleMsgTargetType()">
+                      <label class="form-check-label fw-bold text-dark d-block" for="targetRadioGroups">
+                        <i class="bi bi-people-fill me-1 text-success"></i> Multiple WhatsApp Groups
+                      </label>
+                      <small class="text-muted d-block mt-1">Broadcast an announcement into multiple groups simultaneously</small>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 2: Input Recipients -->
+            <div class="step-box">
+              <div class="step-header">
+                <span class="step-number">2</span>
+                <h6 class="step-title" id="recipientStepTitle">Recipients</h6>
               </div>
 
               <!-- Section A: Numbers Input -->
-              <div id="msgNumbersSection" class="mb-3">
-                <label class="form-label small fw-semibold">2. Target Numbers</label>
-                <ul class="nav nav-pills nav-fill mb-2" role="tablist">
-                  <li class="nav-item"><button class="nav-link active py-1 small" data-bs-toggle="pill" data-bs-target="#msg-paste-pill" type="button">Paste Numbers</button></li>
-                  <li class="nav-item"><button class="nav-link py-1 small" data-bs-toggle="pill" data-bs-target="#msg-file-pill" type="button">Upload Excel / CSV</button></li>
+              <div id="msgNumbersSection">
+                <ul class="nav nav-pills mb-3" role="tablist">
+                  <li class="nav-item">
+                    <button class="nav-link active py-1 px-3 small" data-bs-toggle="pill" data-bs-target="#msg-paste-pill" type="button">
+                      <i class="bi bi-pencil-square me-1"></i> Paste Numbers
+                    </button>
+                  </li>
+                  <li class="nav-item">
+                    <button class="nav-link py-1 px-3 small" data-bs-toggle="pill" data-bs-target="#msg-file-pill" type="button">
+                      <i class="bi bi-file-earmark-spreadsheet me-1"></i> Upload Excel / CSV
+                    </button>
+                  </li>
                 </ul>
+
                 <div class="tab-content">
                   <div class="tab-pane fade show active" id="msg-paste-pill">
-                    <textarea id="msgNumbersTextArea" class="form-control" rows="3" placeholder="Enter recipient numbers (e.g. 919876543210)"></textarea>
+                    <textarea id="msgNumbersTextArea" class="form-control" rows="3" placeholder="Enter recipient numbers (e.g. 919876543210)&#10;One number per line or separated by commas"></textarea>
                   </div>
                   <div class="tab-pane fade" id="msg-file-pill">
                     <input class="form-control" type="file" id="msgFileInput" accept=".csv, .xlsx, .xls">
+                    <small class="text-muted mt-1 d-block">Upload an Excel or CSV file containing contact numbers.</small>
                   </div>
                 </div>
               </div>
 
               <!-- Section B: Groups Checklist Input -->
-              <div id="msgGroupsSection" class="mb-3" style="display: none;">
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                  <label class="form-label small fw-semibold mb-0">2. Select Groups to Broadcast to</label>
+              <div id="msgGroupsSection" style="display: none;">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <small class="text-muted">Select all groups you want to broadcast your message to:</small>
                   <div class="d-flex gap-2">
-                    <button class="btn btn-link btn-sm p-0 text-decoration-none" onclick="selectAllMsgGroups(true)">Select All</button>
+                    <button class="btn btn-sm btn-link p-0 text-decoration-none" onclick="selectAllMsgGroups(true)">Select All</button>
                     <span>|</span>
-                    <button class="btn btn-link btn-sm p-0 text-decoration-none" onclick="selectAllMsgGroups(false)">Deselect All</button>
+                    <button class="btn btn-sm btn-link p-0 text-decoration-none" onclick="selectAllMsgGroups(false)">Deselect All</button>
                   </div>
                 </div>
                 <div class="input-group input-group-sm mb-2">
-                  <span class="input-group-text"><i class="bi bi-search"></i></span>
-                  <input type="text" id="msgGroupSearch" class="form-control" placeholder="Search groups to broadcast..." oninput="filterMsgGroupChecklist()">
+                  <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                  <input type="text" id="msgGroupSearch" class="form-control" placeholder="Search groups..." oninput="filterMsgGroupChecklist()">
                 </div>
                 <div id="groupChecklist" class="group-checklist">
                   <div class="text-muted small">Loading groups...</div>
                 </div>
-                <small id="selectedGroupsCount" class="text-primary mt-1 d-block" style="font-size: 0.75rem;">0 groups selected</small>
+                <small id="selectedGroupsCount" class="text-primary mt-2 d-block fw-semibold" style="font-size: 0.8rem;">0 groups selected</small>
+              </div>
+            </div>
+
+            <!-- Step 3: Message Content -->
+            <div class="step-box">
+              <div class="step-header">
+                <span class="step-number">3</span>
+                <h6 class="step-title">Message Body</h6>
+              </div>
+              <textarea id="messageBody" class="form-control" rows="4" placeholder="Type your message text here..."></textarea>
+            </div>
+
+            <!-- Step 4: Anti-Ban Pacing & Send -->
+            <div class="step-box mb-4">
+              <div class="step-header">
+                <span class="step-number">4</span>
+                <h6 class="step-title">Pacing & Dispatch</h6>
               </div>
 
-              <!-- Message Text Box -->
-              <div class="mb-3">
-                <label class="form-label small fw-semibold">3. Message Content</label>
-                <textarea id="messageBody" class="form-control" rows="4" placeholder="Type your message here..."></textarea>
-              </div>
-
-              <!-- Settings -->
-              <div class="row g-3 bg-light p-3 rounded mb-3">
-                <div class="col-md-6">
-                  <label class="form-label small fw-semibold">Default Country Code (for numbers)</label>
+              <div class="row g-3">
+                <div class="col-md-6" id="msgCountryCodeCol">
+                  <label class="form-label small fw-semibold">Default Country Code</label>
                   <input type="text" id="msgDefaultCountryCode" class="form-control form-control-sm" value="91">
+                  <small class="text-muted" style="font-size: 0.75rem;">Prepended to 10-digit phone numbers</small>
                 </div>
                 <div class="col-md-6">
                   <label class="form-label small fw-semibold">Delay Between Messages (Seconds)</label>
                   <input type="number" id="msgDelaySeconds" class="form-control form-control-sm" value="6" min="3" max="60">
-                  <small class="text-muted" style="font-size: 0.75rem;">Prevents account flagging</small>
+                  <small class="text-muted" style="font-size: 0.75rem;">Protects account from being flagged as automated spam</small>
                 </div>
               </div>
-
-              <!-- Action Buttons -->
-              <div class="d-flex gap-2">
-                <button id="sendBtn" class="btn btn-primary flex-grow-1" onclick="startBulkSend()">
-                  <i class="bi bi-send-fill me-1"></i> Send Bulk Message
-                </button>
-                <button id="stopSendBtn" class="btn btn-danger" onclick="stopBulkSend()" disabled>
-                  <i class="bi bi-stop-fill me-1"></i> Stop
-                </button>
-              </div>
             </div>
-          </div>
 
+            <!-- Action Buttons -->
+            <div class="d-flex gap-2">
+              <button id="sendBtn" class="btn btn-primary btn-lg flex-grow-1 fw-semibold py-2" onclick="startBulkSend()">
+                <i class="bi bi-send-fill me-2 fs-5"></i> Send Bulk Message
+              </button>
+              <button id="stopSendBtn" class="btn btn-danger btn-lg px-4" onclick="stopBulkSend()" disabled>
+                <i class="bi bi-stop-circle-fill me-1"></i> Stop
+              </button>
+            </div>
+
+          </div>
         </div>
 
-        <!-- Progress Indicator -->
-        <div class="card p-3 mb-3">
-          <div class="d-flex justify-content-between small text-muted mb-1">
-            <span>Current Task Progress: <strong id="progressText">0 / 0</strong></span>
-            <span id="progressPercent">0%</span>
+      </div>
+
+      <!-- Real-time Progress & Activity Console -->
+      <div class="card p-3 p-md-4 mb-4">
+        
+        <!-- Progress Bar -->
+        <div class="mb-3">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="small fw-semibold text-dark"><i class="bi bi-activity me-1 text-primary"></i>Task Progress: <strong id="progressText">0 / 0</strong></span>
+            <span id="progressPercent" class="badge bg-primary">0%</span>
           </div>
-          <div class="progress" style="height: 10px;">
+          <div class="progress" style="height: 10px; border-radius: 6px;">
             <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success" role="progressbar" style="width: 0%"></div>
           </div>
         </div>
 
         <!-- Live Activity Log -->
-        <div class="card p-3 mb-4">
+        <div>
           <div class="d-flex justify-content-between align-items-center mb-2">
-            <h6 class="fw-bold m-0 text-dark"><i class="bi bi-terminal me-2"></i>Live Console Log</h6>
-            <button class="btn btn-outline-secondary btn-sm py-0" onclick="clearLogs()" style="font-size: 0.75rem;">Clear Log</button>
+            <h6 class="fw-bold m-0 text-dark small"><i class="bi bi-terminal me-1"></i>Live Activity Console</h6>
+            <button class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="clearLogs()" style="font-size: 0.75rem;">Clear Log</button>
           </div>
           <div id="logBox" class="log-box">
             <div class="log-item text-muted">[System] Ready to start.</div>
           </div>
         </div>
 
-        <!-- Footer -->
-        <div class="text-center text-muted small py-2">
-          <span>WhatsApp Automation Hub &bull; <strong>Developed by Sharief</strong></span>
-        </div>
-
       </div>
+
+      <!-- Hidden logout button placeholder for backward compatibility -->
+      <button id="logoutBtn" class="d-none" onclick="logoutSession()"></button>
+
+      <!-- Footer -->
+      <div class="text-center text-muted small py-3">
+        <span>WhatsApp Automation Hub &bull; <strong>Developed by Sharief</strong></span>
+      </div>
+
     </div>
   </div>
 
