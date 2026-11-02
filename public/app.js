@@ -6,6 +6,9 @@ let allGroups = [];
 
 // DOM Elements
 const connectionStatusBadge = document.getElementById('connectionStatusBadge');
+const headerLogoutBtn = document.getElementById('headerLogoutBtn');
+const scannerView = document.getElementById('scannerView');
+const dashboardView = document.getElementById('dashboardView');
 const qrImage = document.getElementById('qrImage');
 const qrSpinner = document.getElementById('qrSpinner');
 const qrStatusText = document.getElementById('qrStatusText');
@@ -82,61 +85,82 @@ socket.on('connect', async () => {
       setConnectedState();
     } else if (data.hasQr && data.qr) {
       setQrState(data.qr);
+    } else {
+      setWaitingState();
     }
   } catch (e) {
     console.error('Failed to fetch initial status:', e);
+    setWaitingState();
   }
 });
 
 function setConnectedState() {
   isConnected = true;
-  qrImage.style.display = 'none';
-  qrSpinner.style.display = 'none';
-  qrStatusText.innerHTML = '<span class="text-success fw-bold"><i class="bi bi-check-circle-fill"></i> Connected!</span>';
-  connectionStatusBadge.innerHTML = '<span class="badge bg-success px-3 py-2"><i class="bi bi-check-circle"></i> Connected</span>';
-  logoutBtn.disabled = false;
+  if (scannerView) scannerView.classList.add('d-none');
+  if (dashboardView) dashboardView.classList.remove('d-none');
+  if (headerLogoutBtn) headerLogoutBtn.classList.remove('d-none');
+  
+  if (qrImage) qrImage.style.display = 'none';
+  if (qrSpinner) qrSpinner.style.display = 'none';
+  if (connectionStatusBadge) {
+    connectionStatusBadge.innerHTML = '<span class="badge bg-success px-3 py-2"><i class="bi bi-check-circle-fill me-1"></i> Connected</span>';
+  }
+  if (logoutBtn) logoutBtn.disabled = false;
+  if (headerLogoutBtn) headerLogoutBtn.disabled = false;
   disableActions(false);
   fetchGroups();
 }
 
 function setQrState(url) {
-  qrImage.src = url;
-  qrImage.style.display = 'block';
-  qrSpinner.style.display = 'none';
-  qrStatusText.textContent = 'Scan QR code with WhatsApp';
-  connectionStatusBadge.innerHTML = '<span class="badge bg-warning text-dark px-3 py-2"><i class="bi bi-qr-code"></i> Scan QR Code</span>';
-  logoutBtn.disabled = true;
+  isConnected = false;
+  if (dashboardView) dashboardView.classList.add('d-none');
+  if (scannerView) scannerView.classList.remove('d-none');
+  if (headerLogoutBtn) headerLogoutBtn.classList.add('d-none');
+  
+  if (qrImage) {
+    qrImage.src = url;
+    qrImage.style.display = 'block';
+  }
+  if (qrSpinner) qrSpinner.style.display = 'none';
+  if (qrStatusText) qrStatusText.textContent = 'Scan this QR code with WhatsApp';
+  if (connectionStatusBadge) {
+    connectionStatusBadge.innerHTML = '<span class="badge bg-warning text-dark px-3 py-2"><i class="bi bi-qr-code me-1"></i> Scan QR Code</span>';
+  }
+  if (logoutBtn) logoutBtn.disabled = true;
+  disableActions(true);
+}
+
+function setWaitingState() {
+  isConnected = false;
+  if (dashboardView) dashboardView.classList.add('d-none');
+  if (scannerView) scannerView.classList.remove('d-none');
+  if (headerLogoutBtn) headerLogoutBtn.classList.add('d-none');
+  
+  if (qrImage) qrImage.style.display = 'none';
+  if (qrSpinner) qrSpinner.style.display = 'block';
+  if (qrStatusText) qrStatusText.textContent = 'Connecting to WhatsApp Web service...';
+  if (connectionStatusBadge) {
+    connectionStatusBadge.innerHTML = '<span class="badge bg-secondary px-3 py-2"><i class="bi bi-hourglass-split me-1"></i> Initializing...</span>';
+  }
+  if (logoutBtn) logoutBtn.disabled = true;
   disableActions(true);
 }
 
 socket.on('qr', (url) => {
-  qrImage.src = url;
-  qrImage.style.display = 'block';
-  qrSpinner.style.display = 'none';
-  qrStatusText.textContent = 'Scan QR code with WhatsApp';
-  connectionStatusBadge.innerHTML = '<span class="badge bg-warning text-dark px-3 py-2"><i class="bi bi-qr-code"></i> Scan QR Code</span>';
-  logoutBtn.disabled = true;
-  disableActions(true);
+  setQrState(url);
 });
 
 socket.on('ready', () => {
-  isConnected = true;
-  qrImage.style.display = 'none';
-  qrSpinner.style.display = 'none';
-  qrStatusText.innerHTML = '<span class="text-success fw-bold"><i class="bi bi-check-circle-fill"></i> Connected!</span>';
-  connectionStatusBadge.innerHTML = '<span class="badge bg-success px-3 py-2"><i class="bi bi-check-circle"></i> Connected</span>';
-  logoutBtn.disabled = false;
-  disableActions(false);
+  setConnectedState();
   appendLog('WhatsApp client ready!', 'success');
-  fetchGroups();
 });
 
 socket.on('disconnected', (reason) => {
-  isConnected = false;
-  connectionStatusBadge.innerHTML = '<span class="badge bg-danger px-3 py-2"><i class="bi bi-exclamation-triangle"></i> Disconnected</span>';
-  qrStatusText.textContent = 'Disconnected. Scan QR code to connect.';
-  logoutBtn.disabled = true;
-  disableActions(true);
+  setWaitingState();
+  if (connectionStatusBadge) {
+    connectionStatusBadge.innerHTML = '<span class="badge bg-danger px-3 py-2"><i class="bi bi-exclamation-triangle me-1"></i> Disconnected</span>';
+  }
+  if (qrStatusText) qrStatusText.textContent = 'Disconnected. Generating new QR code...';
   appendLog(`WhatsApp disconnected: ${reason}`, 'error');
 });
 
@@ -421,19 +445,23 @@ async function restartSession() {
 async function logoutSession() {
   if (confirm('Are you sure you want to logout?')) {
     appendLog('Logging out from WhatsApp...', 'warning');
-    logoutBtn.disabled = true;
+    if (logoutBtn) logoutBtn.disabled = true;
+    if (headerLogoutBtn) headerLogoutBtn.disabled = true;
     try {
       const res = await fetch('/api/logout', { method: 'POST' });
       const data = await res.json();
       if (data.success) {
         appendLog('Logged out. Ready for new QR scan.', 'info');
+        setWaitingState();
       } else {
         appendLog(`Logout error: ${data.error}`, 'error');
-        logoutBtn.disabled = false;
+        if (logoutBtn) logoutBtn.disabled = false;
+        if (headerLogoutBtn) headerLogoutBtn.disabled = false;
       }
     } catch (err) {
       appendLog(`Logout request failed: ${err.message}`, 'error');
-      logoutBtn.disabled = false;
+      if (logoutBtn) logoutBtn.disabled = false;
+      if (headerLogoutBtn) headerLogoutBtn.disabled = false;
     }
   }
 }
