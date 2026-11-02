@@ -203,8 +203,9 @@ async function fetchGroups() {
     if (data.success) {
       allGroups = data.groups;
       filterGroups();
-      renderGroupChecklist(allGroups);
-      appendLog(`Loaded ${allGroups.length} groups.`, 'success');
+      filterMsgGroupChecklist();
+      const adminCount = allGroups.filter(g => g.isAdmin).length;
+      appendLog(`Loaded ${allGroups.length} groups (${adminCount} where you are Admin).`, 'success');
     } else {
       appendLog(`Error fetching groups: ${data.error}`, 'error');
     }
@@ -217,23 +218,44 @@ async function fetchGroups() {
 function renderGroupOptions(groups) {
   const currentVal = groupSelect.value;
   groupSelect.innerHTML = '<option value="">-- Choose Target Group --</option>';
-  groups.forEach(group => {
+
+  // Sort so Admin groups appear first
+  const sorted = [...groups].sort((a, b) => (b.isAdmin ? 1 : 0) - (a.isAdmin ? 1 : 0));
+
+  sorted.forEach(group => {
     const opt = document.createElement('option');
     opt.value = group.id;
-    opt.textContent = `${group.name} (${group.participantsCount || 0} members)`;
+    const tag = group.isAdmin ? '👑 [Admin]' : '[Member]';
+    opt.textContent = `${tag} ${group.name} (${group.participantsCount || 0} members)`;
     if (group.id === currentVal) opt.selected = true;
     groupSelect.appendChild(opt);
   });
-  groupCountText.textContent = `Showing ${groups.length} of ${allGroups.length} groups`;
+
+  const adminOnly = document.getElementById('adminOnlyFilter')?.checked;
+  const adminCount = allGroups.filter(g => g.isAdmin).length;
+
+  if (adminOnly) {
+    if (groups.length === 0 && allGroups.length > 0) {
+      groupCountText.innerHTML = `<span class="text-warning">No Admin groups found among ${allGroups.length} groups. Uncheck "Admin Only" to view all.</span>`;
+    } else {
+      groupCountText.textContent = `Showing ${groups.length} Admin groups (Total: ${allGroups.length})`;
+    }
+  } else {
+    groupCountText.textContent = `Showing ${groups.length} of ${allGroups.length} groups (${adminCount} Admin)`;
+  }
 }
 
 function filterGroups() {
   const query = (groupSearchInput.value || '').toLowerCase().trim();
-  if (!query) {
-    renderGroupOptions(allGroups);
-    return;
+  const adminOnly = document.getElementById('adminOnlyFilter')?.checked;
+
+  let filtered = allGroups;
+  if (adminOnly) {
+    filtered = filtered.filter(g => g.isAdmin);
   }
-  const filtered = allGroups.filter(g => (g.name || '').toLowerCase().includes(query));
+  if (query) {
+    filtered = filtered.filter(g => (g.name || '').toLowerCase().includes(query));
+  }
   renderGroupOptions(filtered);
 }
 
@@ -282,6 +304,12 @@ async function extractNumbers(sourceType, textId, fileId, defaultCodeId) {
 async function startBulkAdd() {
   const groupId = groupSelect.value;
   if (!groupId) return alert('Please select a target WhatsApp group.');
+
+  const selectedGroup = allGroups.find(g => g.id === groupId);
+  if (selectedGroup && selectedGroup.isAdmin === false) {
+    const proceed = confirm(`Notice: You do not appear to be an Admin of "${selectedGroup.name}".\n\nWhatsApp will reject adding members directly if you do not have Admin permissions.\n\nDo you want to proceed anyway?`);
+    if (!proceed) return;
+  }
 
   const isPasteActive = document.querySelector('#addInputTabs .nav-link.active').getAttribute('data-bs-target') === '#add-paste-pill';
   const numbers = await extractNumbers(isPasteActive ? 'paste' : 'file', 'numbersTextArea', 'fileInput', 'defaultCountryCode');
@@ -357,23 +385,30 @@ function toggleMsgTargetType() {
     if (cardGroups) cardGroups.classList.add('selected');
     if (stepTitle) stepTitle.textContent = 'Select Groups to Broadcast to';
     if (countryCodeCol) countryCodeCol.style.display = 'none';
-    renderGroupChecklist(allGroups);
+    filterMsgGroupChecklist();
   }
 }
 
 function renderGroupChecklist(groups) {
   if (!groups.length) {
-    groupChecklist.innerHTML = '<div class="text-muted small">No groups found</div>';
+    groupChecklist.innerHTML = '<div class="text-muted small p-2">No matching groups found</div>';
+    updateSelectedGroupsCount();
     return;
   }
 
+  // Sort so Admin groups appear first
+  const sorted = [...groups].sort((a, b) => (b.isAdmin ? 1 : 0) - (a.isAdmin ? 1 : 0));
+
   let html = '';
-  groups.forEach(g => {
+  sorted.forEach(g => {
+    const adminBadge = g.isAdmin 
+      ? '<span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 ms-1" style="font-size:0.68rem;"><i class="bi bi-shield-check"></i> Admin</span>' 
+      : '<span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 ms-1" style="font-size:0.68rem;">Member</span>';
     html += `
       <div class="form-check py-1">
         <input class="form-check-input group-checkbox" type="checkbox" value="${g.id}" data-name="${g.name}" id="chk_${g.id}" onchange="updateSelectedGroupsCount()">
         <label class="form-check-label small" for="chk_${g.id}">
-          ${g.name} <span class="text-muted">(${g.participantsCount || 0} members)</span>
+          ${g.name} <span class="text-muted">(${g.participantsCount || 0} members)</span> ${adminBadge}
         </label>
       </div>
     `;
@@ -383,8 +418,16 @@ function renderGroupChecklist(groups) {
 }
 
 function filterMsgGroupChecklist() {
-  const query = (msgGroupSearch.value || '').toLowerCase().trim();
-  const filtered = allGroups.filter(g => (g.name || '').toLowerCase().includes(query));
+  const query = (msgGroupSearch?.value || '').toLowerCase().trim();
+  const adminOnly = document.getElementById('msgAdminOnlyFilter')?.checked;
+
+  let filtered = allGroups;
+  if (adminOnly) {
+    filtered = filtered.filter(g => g.isAdmin);
+  }
+  if (query) {
+    filtered = filtered.filter(g => (g.name || '').toLowerCase().includes(query));
+  }
   renderGroupChecklist(filtered);
 }
 
