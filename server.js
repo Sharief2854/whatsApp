@@ -118,94 +118,24 @@ app.get('/api/groups', async (req, res) => {
   }
 
   try {
-    const clientWid = (client.info && client.info.wid) ? client.info.wid._serialized : '';
-    const groups = await client.pupPage.evaluate((clientWid) => {
+    const groups = await client.pupPage.evaluate(() => {
       try {
         if (!window.require) return null;
         const collections = window.require('WAWebCollections');
         if (!collections || !collections.Chat) return null;
-
-        let myWid = clientWid || '';
-        if (!myWid) {
-          try {
-            const meObj = window.require('WAWebUserPrefsMe');
-            if (meObj) {
-              if (typeof meObj.getMeUser === 'function') myWid = meObj.getMeUser()._serialized;
-              else if (typeof meObj.getMyWid === 'function') myWid = meObj.getMyWid()._serialized;
-            }
-          } catch (e) {}
-        }
-
-        let metaCol = null;
-        try {
-          metaCol = window.require('WAWebGroupMetadataCollection');
-        } catch (e) {}
-
         const models = collections.Chat.getModelsArray();
         return models
           .filter((c) => c && (c.isGroup || (c.id && c.id._serialized && c.id._serialized.endsWith('@g.us'))))
-          .map((c) => {
-            let metadata = c.groupMetadata;
-            if (!metadata && metaCol && metaCol.GroupMetadata && c.id) {
-              try {
-                metadata = metaCol.GroupMetadata.get(c.id);
-              } catch (e) {}
-            }
-
-            let isAdmin = false;
-            // 1. Built-in chat admin check
-            try {
-              if (typeof c.iAmAdmin === 'function') {
-                isAdmin = !!c.iAmAdmin();
-              }
-            } catch (e) {}
-
-            // 2. Check metadata participants and owner if available
-            if (!isAdmin && metadata) {
-              try {
-                const owner = metadata.owner;
-                const ownerWid = (owner && owner._serialized) || owner;
-                if (myWid && ownerWid && (ownerWid === myWid || (typeof ownerWid === 'string' && myWid.startsWith(ownerWid.split('@')[0])))) {
-                  isAdmin = true;
-                }
-              } catch (e) {}
-
-              if (!isAdmin && metadata.participants) {
-                try {
-                  const parts = metadata.participants.models || 
-                                (Array.isArray(metadata.participants) ? metadata.participants : null) ||
-                                (typeof metadata.participants.toArray === 'function' ? metadata.participants.toArray() : null);
-                  if (parts && myWid) {
-                    const myUser = myWid.split('@')[0];
-                    const me = parts.find((p) => {
-                      const pid = (p.id && (p.id._serialized || p.id.user)) || (typeof p.id === 'string' ? p.id : '');
-                      return pid === myWid || (myUser && pid.startsWith(myUser));
-                    });
-                    if (me && (me.isAdmin || me.isSuperAdmin || me.admin === 'admin' || me.admin === 'superadmin')) {
-                      isAdmin = true;
-                    }
-                  }
-                } catch (e) {}
-              }
-            }
-
-            let pCount = 0;
-            if (metadata && metadata.participants) {
-              pCount = metadata.participants.length || (metadata.participants.models && metadata.participants.models.length) || 0;
-            }
-
-            return {
-              id: c.id ? c.id._serialized : '',
-              name: c.formattedTitle || c.name || (c.contact ? c.contact.name : 'Unnamed Group'),
-              participantsCount: pCount,
-              isAdmin: isAdmin
-            };
-          })
+          .map((c) => ({
+            id: c.id ? c.id._serialized : '',
+            name: c.formattedTitle || c.name || (c.contact ? c.contact.name : 'Unnamed Group'),
+            participantsCount: c.groupMetadata && c.groupMetadata.participants ? c.groupMetadata.participants.length : 0
+          }))
           .filter((g) => g.id);
       } catch (innerErr) {
         return null;
       }
-    }, clientWid);
+    });
 
     if (!groups) {
       return res.status(503).json({ success: false, error: 'WhatsApp Web is still loading chat data. Please retry in a few seconds.' });

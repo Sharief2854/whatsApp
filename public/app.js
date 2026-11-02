@@ -20,10 +20,22 @@ const progressPercent = document.getElementById('progressPercent');
 
 // Tab 1 Elements: Add Members
 const groupSelect = document.getElementById('groupSelect');
-const groupSearchInput = document.getElementById('groupSearchInput');
+const groupComboboxInput = document.getElementById('groupComboboxInput');
+const groupDropdownMenu = document.getElementById('groupDropdownMenu');
+const groupDropdownList = document.getElementById('groupDropdownList');
+const groupClearBtn = document.getElementById('groupClearBtn');
+const groupToggleBtn = document.getElementById('groupToggleBtn');
+const groupChevronIcon = document.getElementById('groupChevronIcon');
 const groupCountText = document.getElementById('groupCountText');
+const groupSelectedBadge = document.getElementById('groupSelectedBadge');
+const groupSelectedName = document.getElementById('groupSelectedName');
+const refreshGroupsBtn = document.getElementById('refreshGroupsBtn');
 const startBtn = document.getElementById('startBtn');
 const stopBtn = document.getElementById('stopBtn');
+
+let selectedGroup = null;
+let currentDropdownGroups = [];
+let focusedGroupIndex = -1;
 
 // Tab 2 Elements: Bulk Message
 const targetRadioNumbers = document.getElementById('targetRadioNumbers');
@@ -188,8 +200,10 @@ socket.on('completed', () => {
 });
 
 function disableActions(disable) {
-  groupSearchInput.disabled = disable;
-  groupSelect.disabled = disable;
+  if (groupComboboxInput) groupComboboxInput.disabled = disable;
+  if (groupToggleBtn) groupToggleBtn.disabled = disable;
+  if (groupClearBtn) groupClearBtn.disabled = disable;
+  if (groupSelect) groupSelect.disabled = disable;
   startBtn.disabled = disable;
   sendBtn.disabled = disable;
 }
@@ -202,10 +216,16 @@ async function fetchGroups() {
     const data = await res.json();
     if (data.success) {
       allGroups = data.groups;
+      // Retain existing selection if still present in updated group list
+      if (selectedGroup) {
+        const found = allGroups.find(g => g.id === selectedGroup.id);
+        if (found) {
+          selectedGroup = found;
+        }
+      }
       filterGroups();
-      filterMsgGroupChecklist();
-      const adminCount = allGroups.filter(g => g.isAdmin).length;
-      appendLog(`Loaded ${allGroups.length} groups (${adminCount} where you are Admin).`, 'success');
+      renderGroupChecklist(allGroups);
+      appendLog(`Loaded ${allGroups.length} groups.`, 'success');
     } else {
       appendLog(`Error fetching groups: ${data.error}`, 'error');
     }
@@ -214,50 +234,259 @@ async function fetchGroups() {
   }
 }
 
-// --- TAB 1: ADD MEMBERS LOGIC ---
-function renderGroupOptions(groups) {
-  const currentVal = groupSelect.value;
-  groupSelect.innerHTML = '<option value="">-- Choose Target Group --</option>';
+// --- TAB 1: UNIFIED SEARCHABLE GROUP COMBOBOX ---
 
-  // Sort so Admin groups appear first
-  const sorted = [...groups].sort((a, b) => (b.isAdmin ? 1 : 0) - (a.isAdmin ? 1 : 0));
+function openGroupDropdown() {
+  if (!groupDropdownMenu) return;
+  groupDropdownMenu.classList.add('show');
+  if (groupChevronIcon) {
+    groupChevronIcon.classList.remove('bi-chevron-down');
+    groupChevronIcon.classList.add('bi-chevron-up');
+  }
+}
 
-  sorted.forEach(group => {
-    const opt = document.createElement('option');
-    opt.value = group.id;
-    const tag = group.isAdmin ? '👑 [Admin]' : '[Member]';
-    opt.textContent = `${tag} ${group.name} (${group.participantsCount || 0} members)`;
-    if (group.id === currentVal) opt.selected = true;
-    groupSelect.appendChild(opt);
-  });
+function closeGroupDropdown() {
+  if (!groupDropdownMenu) return;
+  groupDropdownMenu.classList.remove('show');
+  if (groupChevronIcon) {
+    groupChevronIcon.classList.remove('bi-chevron-up');
+    groupChevronIcon.classList.add('bi-chevron-down');
+  }
+  focusedGroupIndex = -1;
+}
 
-  const adminOnly = document.getElementById('adminOnlyFilter')?.checked;
-  const adminCount = allGroups.filter(g => g.isAdmin).length;
+function isGroupDropdownOpen() {
+  return groupDropdownMenu && groupDropdownMenu.classList.contains('show');
+}
 
-  if (adminOnly) {
-    if (groups.length === 0 && allGroups.length > 0) {
-      groupCountText.innerHTML = `<span class="text-warning">No Admin groups found among ${allGroups.length} groups. Uncheck "Admin Only" to view all.</span>`;
-    } else {
-      groupCountText.textContent = `Showing ${groups.length} Admin groups (Total: ${allGroups.length})`;
+function selectGroup(group) {
+  selectedGroup = group;
+  if (group) {
+    groupSelect.value = group.id;
+    groupComboboxInput.value = group.name;
+    if (groupClearBtn) groupClearBtn.classList.remove('d-none');
+    if (groupSelectedBadge && groupSelectedName) {
+      groupSelectedName.textContent = `${group.name} (${group.participantsCount || 0} members)`;
+      groupSelectedBadge.classList.remove('d-none');
     }
   } else {
-    groupCountText.textContent = `Showing ${groups.length} of ${allGroups.length} groups (${adminCount} Admin)`;
+    groupSelect.value = '';
+    groupComboboxInput.value = '';
+    if (groupClearBtn) groupClearBtn.classList.add('d-none');
+    if (groupSelectedBadge) groupSelectedBadge.classList.add('d-none');
   }
+
+  // Update item selection state in list
+  if (groupDropdownList) {
+    const items = groupDropdownList.querySelectorAll('.group-combobox-item');
+    items.forEach(el => {
+      if (group && el.getAttribute('data-id') === group.id) {
+        el.classList.add('selected');
+      } else {
+        el.classList.remove('selected');
+      }
+    });
+  }
+
+  closeGroupDropdown();
+}
+
+function renderGroupDropdown(groups) {
+  currentDropdownGroups = groups || [];
+  focusedGroupIndex = -1;
+
+  // Keep native select in sync for any callers
+  groupSelect.innerHTML = '<option value="">-- Choose Target Group --</option>';
+  allGroups.forEach(g => {
+    const opt = document.createElement('option');
+    opt.value = g.id;
+    opt.textContent = `${g.name} (${g.participantsCount || 0} members)`;
+    if (selectedGroup && selectedGroup.id === g.id) opt.selected = true;
+    groupSelect.appendChild(opt);
+  });
+  if (selectedGroup) {
+    groupSelect.value = selectedGroup.id;
+  }
+
+  if (groupCountText) {
+    groupCountText.textContent = `Showing ${groups.length} of ${allGroups.length} groups`;
+  }
+
+  if (!groupDropdownList) return;
+  groupDropdownList.innerHTML = '';
+
+  if (groups.length === 0) {
+    const emptyDiv = document.createElement('div');
+    emptyDiv.className = 'p-3 text-center text-muted small';
+    emptyDiv.innerHTML = '<i class="bi bi-search me-1"></i> No matching groups found';
+    groupDropdownList.appendChild(emptyDiv);
+    return;
+  }
+
+  groups.forEach((group, index) => {
+    const item = document.createElement('div');
+    const isSelected = selectedGroup && selectedGroup.id === group.id;
+    item.className = `group-combobox-item ${isSelected ? 'selected' : ''}`;
+    item.setAttribute('data-id', group.id);
+    item.setAttribute('data-index', index);
+
+    item.innerHTML = `
+      <div class="group-item-info">
+        <div class="group-item-avatar">
+          <i class="bi bi-people"></i>
+        </div>
+        <div class="group-item-name" title="${escapeHtml(group.name)}">
+          ${escapeHtml(group.name)}
+        </div>
+      </div>
+      <span class="group-item-count">
+        <i class="bi bi-person me-1"></i>${group.participantsCount || 0}
+      </span>
+    `;
+
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectGroup(group);
+    });
+
+    groupDropdownList.appendChild(item);
+  });
 }
 
 function filterGroups() {
-  const query = (groupSearchInput.value || '').toLowerCase().trim();
-  const adminOnly = document.getElementById('adminOnlyFilter')?.checked;
-
-  let filtered = allGroups;
-  if (adminOnly) {
-    filtered = filtered.filter(g => g.isAdmin);
+  const query = (groupComboboxInput.value || '').toLowerCase().trim();
+  if (!query) {
+    renderGroupDropdown(allGroups);
+    return;
   }
-  if (query) {
-    filtered = filtered.filter(g => (g.name || '').toLowerCase().includes(query));
-  }
-  renderGroupOptions(filtered);
+  const filtered = allGroups.filter(g => (g.name || '').toLowerCase().includes(query));
+  renderGroupDropdown(filtered);
 }
+
+function updateFocusedItem(items) {
+  items.forEach((item, idx) => {
+    if (idx === focusedGroupIndex) {
+      item.classList.add('focused');
+      item.scrollIntoView({ block: 'nearest' });
+    } else {
+      item.classList.remove('focused');
+    }
+  });
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return str.replace(/[&<>"']/g, m => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[m]);
+}
+
+// Combobox Event Listeners
+if (groupComboboxInput) {
+  // Focus opens and shows list
+  groupComboboxInput.addEventListener('focus', () => {
+    if (selectedGroup && groupComboboxInput.value === selectedGroup.name) {
+      groupComboboxInput.select();
+    }
+    filterGroups();
+    openGroupDropdown();
+  });
+
+  groupComboboxInput.addEventListener('input', () => {
+    filterGroups();
+    openGroupDropdown();
+    // If text was modified away from current selection, clear the ID
+    if (selectedGroup && groupComboboxInput.value !== selectedGroup.name) {
+      selectedGroup = null;
+      groupSelect.value = '';
+      if (groupSelectedBadge) groupSelectedBadge.classList.add('d-none');
+    }
+    if (groupComboboxInput.value.length > 0) {
+      if (groupClearBtn) groupClearBtn.classList.remove('d-none');
+    } else {
+      if (groupClearBtn && !selectedGroup) groupClearBtn.classList.add('d-none');
+    }
+  });
+
+  // Keyboard navigation
+  groupComboboxInput.addEventListener('keydown', (e) => {
+    if (!isGroupDropdownOpen()) {
+      if (e.key === 'ArrowDown' || e.key === 'Enter') {
+        openGroupDropdown();
+        return;
+      }
+    }
+
+    const items = groupDropdownList ? groupDropdownList.querySelectorAll('.group-combobox-item') : [];
+    if (!items.length) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      focusedGroupIndex = (focusedGroupIndex + 1) % items.length;
+      updateFocusedItem(items);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      focusedGroupIndex = (focusedGroupIndex - 1 + items.length) % items.length;
+      updateFocusedItem(items);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (focusedGroupIndex >= 0 && focusedGroupIndex < currentDropdownGroups.length) {
+        selectGroup(currentDropdownGroups[focusedGroupIndex]);
+      } else if (currentDropdownGroups.length > 0) {
+        selectGroup(currentDropdownGroups[0]);
+      }
+    } else if (e.key === 'Escape') {
+      closeGroupDropdown();
+      if (selectedGroup) {
+        groupComboboxInput.value = selectedGroup.name;
+      } else {
+        groupComboboxInput.value = '';
+      }
+    }
+  });
+}
+
+if (groupToggleBtn) {
+  groupToggleBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (isGroupDropdownOpen()) {
+      closeGroupDropdown();
+    } else {
+      filterGroups();
+      openGroupDropdown();
+      groupComboboxInput.focus();
+    }
+  });
+}
+
+if (groupClearBtn) {
+  groupClearBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    selectGroup(null);
+    filterGroups();
+    groupComboboxInput.focus();
+  });
+}
+
+// Close combobox when clicking outside
+document.addEventListener('click', (e) => {
+  const wrapper = document.getElementById('groupComboboxWrapper');
+  if (wrapper && !wrapper.contains(e.target)) {
+    if (isGroupDropdownOpen()) {
+      closeGroupDropdown();
+      if (selectedGroup) {
+        groupComboboxInput.value = selectedGroup.name;
+      } else {
+        groupComboboxInput.value = '';
+        if (groupClearBtn) groupClearBtn.classList.add('d-none');
+      }
+    }
+  }
+});
 
 async function extractNumbers(sourceType, textId, fileId, defaultCodeId) {
   const defaultCountryCode = document.getElementById(defaultCodeId).value.trim();
@@ -304,12 +533,6 @@ async function extractNumbers(sourceType, textId, fileId, defaultCodeId) {
 async function startBulkAdd() {
   const groupId = groupSelect.value;
   if (!groupId) return alert('Please select a target WhatsApp group.');
-
-  const selectedGroup = allGroups.find(g => g.id === groupId);
-  if (selectedGroup && selectedGroup.isAdmin === false) {
-    const proceed = confirm(`Notice: You do not appear to be an Admin of "${selectedGroup.name}".\n\nWhatsApp will reject adding members directly if you do not have Admin permissions.\n\nDo you want to proceed anyway?`);
-    if (!proceed) return;
-  }
 
   const isPasteActive = document.querySelector('#addInputTabs .nav-link.active').getAttribute('data-bs-target') === '#add-paste-pill';
   const numbers = await extractNumbers(isPasteActive ? 'paste' : 'file', 'numbersTextArea', 'fileInput', 'defaultCountryCode');
@@ -385,30 +608,23 @@ function toggleMsgTargetType() {
     if (cardGroups) cardGroups.classList.add('selected');
     if (stepTitle) stepTitle.textContent = 'Select Groups to Broadcast to';
     if (countryCodeCol) countryCodeCol.style.display = 'none';
-    filterMsgGroupChecklist();
+    renderGroupChecklist(allGroups);
   }
 }
 
 function renderGroupChecklist(groups) {
   if (!groups.length) {
-    groupChecklist.innerHTML = '<div class="text-muted small p-2">No matching groups found</div>';
-    updateSelectedGroupsCount();
+    groupChecklist.innerHTML = '<div class="text-muted small">No groups found</div>';
     return;
   }
 
-  // Sort so Admin groups appear first
-  const sorted = [...groups].sort((a, b) => (b.isAdmin ? 1 : 0) - (a.isAdmin ? 1 : 0));
-
   let html = '';
-  sorted.forEach(g => {
-    const adminBadge = g.isAdmin 
-      ? '<span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 ms-1" style="font-size:0.68rem;"><i class="bi bi-shield-check"></i> Admin</span>' 
-      : '<span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 ms-1" style="font-size:0.68rem;">Member</span>';
+  groups.forEach(g => {
     html += `
       <div class="form-check py-1">
         <input class="form-check-input group-checkbox" type="checkbox" value="${g.id}" data-name="${g.name}" id="chk_${g.id}" onchange="updateSelectedGroupsCount()">
         <label class="form-check-label small" for="chk_${g.id}">
-          ${g.name} <span class="text-muted">(${g.participantsCount || 0} members)</span> ${adminBadge}
+          ${g.name} <span class="text-muted">(${g.participantsCount || 0} members)</span>
         </label>
       </div>
     `;
@@ -418,16 +634,8 @@ function renderGroupChecklist(groups) {
 }
 
 function filterMsgGroupChecklist() {
-  const query = (msgGroupSearch?.value || '').toLowerCase().trim();
-  const adminOnly = document.getElementById('msgAdminOnlyFilter')?.checked;
-
-  let filtered = allGroups;
-  if (adminOnly) {
-    filtered = filtered.filter(g => g.isAdmin);
-  }
-  if (query) {
-    filtered = filtered.filter(g => (g.name || '').toLowerCase().includes(query));
-  }
+  const query = (msgGroupSearch.value || '').toLowerCase().trim();
+  const filtered = allGroups.filter(g => (g.name || '').toLowerCase().includes(query));
   renderGroupChecklist(filtered);
 }
 
