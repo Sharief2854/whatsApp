@@ -1,5 +1,6 @@
-const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const { autoUpdater } = require('electron-updater');
 
 // Configure autoUpdater logging and settings
@@ -62,6 +63,56 @@ autoUpdater.on('update-downloaded', (info) => {
 });
 
 let activePort = 3000;
+
+function getUniqueFilePath(dir, filename) {
+  const ext = path.extname(filename);
+  const base = path.basename(filename, ext);
+  let candidate = path.join(dir, filename);
+  let counter = 1;
+  while (fs.existsSync(candidate)) {
+    candidate = path.join(dir, `${base} (${counter})${ext}`);
+    counter++;
+  }
+  return candidate;
+}
+
+ipcMain.handle('save-excel-report', async (_event, { filename, base64Data, autoSave }) => {
+  try {
+    const downloadsDir = app.getPath('downloads');
+    const safeName = (filename || 'WhatsApp_Report.xlsx').replace(/[<>:"/\\|?*]+/g, '_');
+    const buffer = Buffer.from(base64Data, 'base64');
+
+    if (autoSave) {
+      const targetPath = getUniqueFilePath(downloadsDir, safeName);
+      fs.writeFileSync(targetPath, buffer);
+      return { success: true, filePath: targetPath };
+    }
+
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Save Excel Report',
+      defaultPath: path.join(downloadsDir, safeName),
+      filters: [{ name: 'Excel Workbook', extensions: ['xlsx'] }]
+    });
+
+    if (result.canceled || !result.filePath) {
+      return { success: false, canceled: true };
+    }
+
+    fs.writeFileSync(result.filePath, buffer);
+    return { success: true, filePath: result.filePath };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('open-report-file', async (_event, filePath) => {
+  if (!filePath || !fs.existsSync(filePath)) {
+    return { success: false, error: 'Report file not found' };
+  }
+  const errStr = await shell.openPath(filePath);
+  if (errStr) return { success: false, error: errStr };
+  return { success: true };
+});
 
 app.whenReady().then(async () => {
   try {

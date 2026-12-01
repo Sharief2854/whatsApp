@@ -61,7 +61,10 @@ const reportCardSubtitle = document.getElementById('reportCardSubtitle');
 const reportSuccessPill = document.getElementById('reportSuccessPill');
 const reportFailedPill = document.getElementById('reportFailedPill');
 const downloadReportBtn = document.getElementById('downloadReportBtn');
+const openSavedReportBtn = document.getElementById('openSavedReportBtn');
 const viewReportBtn = document.getElementById('viewReportBtn');
+const autoDownloadExcelCheckbox = document.getElementById('autoDownloadExcelCheckbox');
+const restartNoticeBanner = document.getElementById('restartNoticeBanner');
 const modalReportTitle = document.getElementById('modalReportTitle');
 const modalReportMeta = document.getElementById('modalReportMeta');
 const filterCountAll = document.getElementById('filterCountAll');
@@ -76,6 +79,8 @@ let selectedAttachments = []; // Array of File objects
 let attachmentPreviewUrls = []; // Track object URLs for cleanup
 let latestTaskReport = null;
 let currentReportFilter = 'all';
+let lastSavedReportPath = null;
+let lastAutoSavedReportId = null;
 
 // Electron Auto-Updater notification handling
 if (window.electronAPI && window.electronAPI.onUpdateAvailable) {
@@ -133,8 +138,11 @@ socket.on('connect', async () => {
   try {
     const res = await fetch('/api/status');
     const data = await safeJson(res);
-    if (!data.supportsAttachments) {
-      appendLog('Notice: Backend server is outdated and needs restart to enable file attachments. Please close and reopen the app.', 'warning');
+    if (!data.supportsAttachments || !data.supportsReports) {
+      if (restartNoticeBanner) restartNoticeBanner.classList.remove('d-none');
+      appendLog('Notice: Backend server is outdated and needs restart to enable attachments & Excel reports. Please close and reopen the app.', 'warning');
+    } else if (restartNoticeBanner) {
+      restartNoticeBanner.classList.add('d-none');
     }
     if (data.connected) {
       setConnectedState();
@@ -249,7 +257,7 @@ socket.on('progress', (data) => {
 });
 
 socket.on('task_report', (report) => {
-  if (report) applyTaskReport(report);
+  if (report) applyTaskReport(report, false);
 });
 
 socket.on('completed', (report) => {
@@ -260,8 +268,8 @@ socket.on('completed', (report) => {
   stopSendBtn.disabled = true;
   setTaskStatus('completed');
   if (report) {
-    applyTaskReport(report);
-    appendLog(`Task completed! (${report.successCount} OK, ${report.failedCount} Failed) — Excel report ready to download.`, 'success');
+    applyTaskReport(report, true);
+    appendLog(`Task completed! (${report.successCount} OK, ${report.failedCount} Failed) — Excel report ready.`, 'success');
   } else {
     appendLog('Task completed!', 'success');
   }
@@ -269,9 +277,11 @@ socket.on('completed', (report) => {
 
 function hideTaskReportCard() {
   if (taskReportCard) taskReportCard.classList.add('d-none');
+  if (openSavedReportBtn) openSavedReportBtn.classList.add('d-none');
+  lastSavedReportPath = null;
 }
 
-function applyTaskReport(report) {
+function applyTaskReport(report, triggerAutoSave = false) {
   latestTaskReport = report;
   if (!report || !Array.isArray(report.results)) return;
 
@@ -281,7 +291,21 @@ function applyTaskReport(report) {
   }
   if (reportSuccessPill) reportSuccessPill.textContent = `${report.successCount} OK`;
   if (reportFailedPill) reportFailedPill.textContent = `${report.failedCount} Failed`;
+  if (openSavedReportBtn && !lastSavedReportPath) {
+    openSavedReportBtn.classList.add('d-none');
+  }
   if (taskReportCard) taskReportCard.classList.remove('d-none');
+
+  if (
+    triggerAutoSave &&
+    autoDownloadExcelCheckbox &&
+    autoDownloadExcelCheckbox.checked &&
+    report.results.length > 0 &&
+    lastAutoSavedReportId !== report.id
+  ) {
+    lastAutoSavedReportId = report.id;
+    downloadTaskReportExcel(true);
+  }
 }
 
 function openReportModal() {
@@ -347,15 +371,11 @@ function renderReportTable() {
   reportTableBody.innerHTML = html;
 }
 
-function downloadTaskReportExcel() {
-  if (!latestTaskReport || !Array.isArray(latestTaskReport.results) || !latestTaskReport.results.length) {
-    return alert('No completed task report is available to download yet.');
-  }
+function buildLocalWorkbookData(report) {
   if (typeof XLSX === 'undefined') {
-    return alert('Excel export library failed to load. Please reload the app.');
+    throw new Error('Excel export library unavailable.');
   }
 
-  const r = latestTaskReport;
   const mapRow = (item) => {
     const row = {
       '#': item.index,
@@ -364,8 +384,8 @@ function downloadTaskReportExcel() {
       'Status': item.status === 'Success' ? 'Successful' : 'Unsuccessful',
       'Reason / Details': item.reason || ''
     };
-    if (r.taskType === 'add_members') {
-      row['Target Group'] = item.targetGroup || r.targetSummary || '';
+    if (report.taskType === 'add_members') {
+      row['Target Group'] = item.targetGroup || report.targetSummary || '';
     } else if (item.attachments && item.attachments !== 'None') {
       row['Attachments'] = item.attachments;
     }
@@ -373,26 +393,25 @@ function downloadTaskReportExcel() {
     return row;
   };
 
-  const allRows = r.results.map(mapRow);
-  const successRows = r.results.filter((x) => x.status === 'Success').map(mapRow);
-  const failedRows = r.results.filter((x) => x.status !== 'Success').map(mapRow);
+  const allRows = report.results.map(mapRow);
+  const successRows = report.results.filter((x) => x.status === 'Success').map(mapRow);
+  const failedRows = report.results.filter((x) => x.status !== 'Success').map(mapRow);
 
   const summaryRows = [
-    { Field: 'Task', Value: r.taskLabel || r.taskType },
-    { Field: 'Target', Value: r.targetSummary || '' },
-    { Field: 'Started At', Value: r.startedAt || '' },
-    { Field: 'Finished At', Value: r.finishedAt || '' },
-    { Field: 'Stopped Early', Value: r.stoppedEarly ? 'Yes' : 'No' },
-    { Field: 'Total Items', Value: r.total },
-    { Field: 'Successful Count', Value: r.successCount },
-    { Field: 'Unsuccessful Count', Value: r.failedCount }
+    { Field: 'Task', Value: report.taskLabel || report.taskType },
+    { Field: 'Target', Value: report.targetSummary || '' },
+    { Field: 'Started At', Value: report.startedAt || '' },
+    { Field: 'Finished At', Value: report.finishedAt || '' },
+    { Field: 'Stopped Early', Value: report.stoppedEarly ? 'Yes' : 'No' },
+    { Field: 'Total Items', Value: report.total },
+    { Field: 'Successful Count', Value: report.successCount },
+    { Field: 'Unsuccessful Count', Value: report.failedCount }
   ];
-  if (r.attachments) {
-    summaryRows.push({ Field: 'Attachments', Value: r.attachments });
+  if (report.attachments) {
+    summaryRows.push({ Field: 'Attachments', Value: report.attachments });
   }
 
   const wb = XLSX.utils.book_new();
-
   const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
   summarySheet['!cols'] = [{ wch: 22 }, { wch: 48 }];
   XLSX.utils.book_append_sheet(wb, summarySheet, 'Summary');
@@ -412,8 +431,80 @@ function downloadTaskReportExcel() {
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
-  const prefix = r.taskType === 'add_members' ? 'WhatsApp_Group_Add_Report' : 'WhatsApp_Bulk_Message_Report';
-  XLSX.writeFile(wb, `${prefix}_${stamp}.xlsx`);
+  const prefix = report.taskType === 'add_members' ? 'WhatsApp_Group_Add_Report' : 'WhatsApp_Bulk_Message_Report';
+  const filename = `${prefix}_${stamp}.xlsx`;
+  const base64Data = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+  return { filename, base64Data, wb };
+}
+
+async function getReportPayloadForExport() {
+  try {
+    const res = await fetch('/api/export-report?format=base64');
+    if (res.ok) {
+      const data = await safeJson(res);
+      if (data.success && data.base64Data) {
+        return { filename: data.filename, base64Data: data.base64Data };
+      }
+    }
+  } catch (e) {
+    // Fall through to client-side SheetJS build
+  }
+  return buildLocalWorkbookData(latestTaskReport);
+}
+
+async function downloadTaskReportExcel(autoSave = false) {
+  if (!latestTaskReport || !Array.isArray(latestTaskReport.results) || !latestTaskReport.results.length) {
+    if (!autoSave) alert('No completed task report is available to download yet.');
+    return;
+  }
+
+  try {
+    if (window.electronAPI && window.electronAPI.saveExcelReport) {
+      const payload = await getReportPayloadForExport();
+      const saveResult = await window.electronAPI.saveExcelReport({
+        filename: payload.filename,
+        base64Data: payload.base64Data,
+        autoSave: !!autoSave
+      });
+      if (saveResult && saveResult.success) {
+        lastSavedReportPath = saveResult.filePath;
+        if (openSavedReportBtn) openSavedReportBtn.classList.remove('d-none');
+        if (reportCardSubtitle) {
+          const shortName = saveResult.filePath.split(/[\\/]/).pop();
+          reportCardSubtitle.textContent = `Saved: ${shortName}`;
+          reportCardSubtitle.title = saveResult.filePath;
+        }
+        appendLog(`Excel report saved to: ${saveResult.filePath}`, 'success');
+      } else if (saveResult && !saveResult.canceled && saveResult.error) {
+        appendLog(`Could not save Excel report: ${saveResult.error}`, 'error');
+        if (!autoSave) alert(`Could not save Excel file: ${saveResult.error}`);
+      }
+      return;
+    }
+
+    // Standard web browser download via backend endpoint
+    const link = document.createElement('a');
+    link.href = `/api/export-report?t=${Date.now()}`;
+    link.download = '';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  } catch (err) {
+    appendLog(`Excel export error: ${err.message}`, 'error');
+    if (!autoSave) alert(`Excel export error: ${err.message}`);
+  }
+}
+
+async function openSavedReportFile() {
+  if (!lastSavedReportPath) {
+    return downloadTaskReportExcel(false);
+  }
+  if (window.electronAPI && window.electronAPI.openReportFile) {
+    const res = await window.electronAPI.openReportFile(lastSavedReportPath);
+    if (res && !res.success) {
+      alert(`Could not open file: ${res.error || 'Unknown error'}`);
+    }
+  }
 }
 
 function disableActions(disable) {

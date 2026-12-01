@@ -5,6 +5,7 @@ const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
 const qrcode = require('qrcode');
 const path = require('path');
 const multer = require('multer');
+const XLSX = require('xlsx');
 
 const app = express();
 const server = http.createServer(app);
@@ -749,12 +750,80 @@ app.post('/api/logout', async (req, res) => {
   }
 });
 
+function buildReportFilename(report) {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
+  const prefix = report && report.taskType === 'add_members'
+    ? 'WhatsApp_Group_Add_Report'
+    : 'WhatsApp_Bulk_Message_Report';
+  return `${prefix}_${stamp}.xlsx`;
+}
+
+function buildReportWorkbookBuffer(report) {
+  const mapRow = (item) => {
+    const row = {
+      '#': item.index,
+      'Recipient / Phone': item.recipient,
+      'Type': item.type || 'Phone Number',
+      'Status': item.status === 'Success' ? 'Successful' : 'Unsuccessful',
+      'Reason / Details': item.reason || ''
+    };
+    if (report.taskType === 'add_members') {
+      row['Target Group'] = item.targetGroup || report.targetSummary || '';
+    } else if (item.attachments && item.attachments !== 'None') {
+      row['Attachments'] = item.attachments;
+    }
+    row['Timestamp'] = item.timestamp || '';
+    return row;
+  };
+
+  const results = Array.isArray(report.results) ? report.results : [];
+  const allRows = results.map(mapRow);
+  const successRows = results.filter((x) => x.status === 'Success').map(mapRow);
+  const failedRows = results.filter((x) => x.status !== 'Success').map(mapRow);
+
+  const summaryRows = [
+    { Field: 'Task', Value: report.taskLabel || report.taskType },
+    { Field: 'Target', Value: report.targetSummary || '' },
+    { Field: 'Started At', Value: report.startedAt || '' },
+    { Field: 'Finished At', Value: report.finishedAt || '' },
+    { Field: 'Stopped Early', Value: report.stoppedEarly ? 'Yes' : 'No' },
+    { Field: 'Total Items', Value: report.total },
+    { Field: 'Successful Count', Value: report.successCount },
+    { Field: 'Unsuccessful Count', Value: report.failedCount }
+  ];
+  if (report.attachments) {
+    summaryRows.push({ Field: 'Attachments', Value: report.attachments });
+  }
+
+  const wb = XLSX.utils.book_new();
+  const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
+  summarySheet['!cols'] = [{ wch: 22 }, { wch: 48 }];
+  XLSX.utils.book_append_sheet(wb, summarySheet, 'Summary');
+
+  const appendResultSheet = (rows, sheetName, emptyMessage) => {
+    const ws = rows.length
+      ? XLSX.utils.json_to_sheet(rows)
+      : XLSX.utils.json_to_sheet([{ Info: emptyMessage }]);
+    ws['!cols'] = [{ wch: 6 }, { wch: 26 }, { wch: 15 }, { wch: 16 }, { wch: 48 }, { wch: 28 }, { wch: 24 }];
+    XLSX.utils.book_append_sheet(wb, ws, sheetName);
+  };
+
+  appendResultSheet(successRows, 'Successful', 'No successful entries in this run.');
+  appendResultSheet(failedRows, 'Unsuccessful', 'No failed or error entries in this run!');
+  appendResultSheet(allRows, 'All Results', 'No records found.');
+
+  return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+}
+
 app.get('/api/status', (req, res) => {
   res.json({
     connected: isClientReady,
     hasQr: !!latestQrDataUrl,
     qr: latestQrDataUrl,
     supportsAttachments: true,
+    supportsReports: true,
     hasReport: !!latestTaskReport
   });
 });
@@ -764,6 +833,26 @@ app.get('/api/last-report', (req, res) => {
     success: true,
     report: latestTaskReport
   });
+});
+
+app.get('/api/export-report', (req, res) => {
+  if (!latestTaskReport || !Array.isArray(latestTaskReport.results)) {
+    return res.status(404).json({ success: false, error: 'No task report available to export yet' });
+  }
+  const filename = buildReportFilename(latestTaskReport);
+  const buffer = buildReportWorkbookBuffer(latestTaskReport);
+
+  if (req.query.format === 'base64') {
+    return res.json({
+      success: true,
+      filename,
+      base64Data: buffer.toString('base64')
+    });
+  }
+
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.send(buffer);
 });
 
 // Ensure /api/* routes always return JSON even on 404 or unexpected errors

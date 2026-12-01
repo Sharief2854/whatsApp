@@ -416,6 +416,12 @@
     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
   </div>
 
+  <!-- Stale Backend Warning Banner -->
+  <div id="restartNoticeBanner" class="alert alert-warning m-3 mb-0 d-none" role="alert">
+    <i class="bi bi-exclamation-triangle-fill me-2"></i>
+    <strong>App Restart Required:</strong> An older backend process is currently running. Please completely close this window and reopen the app to activate the latest features (Excel reports &amp; attachments).
+  </div>
+
   <!-- ========================================== -->
   <!-- 1. SCANNER PAGE (Visible when not logged in) -->
   <!-- ========================================== -->
@@ -932,9 +938,15 @@
           <div class="progress mb-2" style="height: 10px; border-radius: 6px;">
             <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success" role="progressbar" style="width: 0%"></div>
           </div>
-          <div class="d-flex justify-content-between align-items-center">
+          <div class="d-flex justify-content-between align-items-center mb-2">
             <small class="text-muted" style="font-size: 0.75rem;">Processed items</small>
             <strong id="progressText" class="small text-dark">0 / 0</strong>
+          </div>
+          <div class="form-check form-switch m-0 pt-1 border-top">
+            <input class="form-check-input" type="checkbox" role="switch" id="autoDownloadExcelCheckbox" checked>
+            <label class="form-check-label text-muted" for="autoDownloadExcelCheckbox" style="font-size: 0.74rem;">
+              Auto-save Excel report (.xlsx) when task finishes
+            </label>
           </div>
         </div>
 
@@ -951,11 +963,14 @@
             </div>
           </div>
           <div class="d-flex gap-2">
-            <button type="button" id="downloadReportBtn" class="btn btn-success btn-sm flex-grow-1 fw-semibold" onclick="downloadTaskReportExcel()">
-              <i class="bi bi-file-earmark-excel-fill me-1"></i> Download Excel (.xlsx)
+            <button type="button" id="downloadReportBtn" class="btn btn-success btn-sm flex-grow-1 fw-semibold" onclick="downloadTaskReportExcel(false)">
+              <i class="bi bi-file-earmark-excel-fill me-1"></i> Save Excel (.xlsx)
+            </button>
+            <button type="button" id="openSavedReportBtn" class="btn btn-outline-success btn-sm bg-white d-none" onclick="openSavedReportFile()" title="Open saved Excel file">
+              <i class="bi bi-folder2-open me-1"></i> Open
             </button>
             <button type="button" id="viewReportBtn" class="btn btn-outline-dark btn-sm bg-white" onclick="openReportModal()">
-              <i class="bi bi-table me-1"></i> View Details
+              <i class="bi bi-table me-1"></i> Details
             </button>
           </div>
         </div>
