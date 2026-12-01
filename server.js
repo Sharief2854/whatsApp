@@ -11,6 +11,29 @@ const XLSX = require('xlsx');
 const dataBaseDir = process.env.WA_DATA_DIR || __dirname;
 const authDataPath = path.join(dataBaseDir, '.wwebjs_auth');
 const cacheDataPath = path.join(dataBaseDir, '.wwebjs_cache');
+const presetsFilePath = path.join(dataBaseDir, 'saved_presets.json');
+
+function readSavedPresets() {
+  try {
+    if (!fs.existsSync(presetsFilePath)) {
+      return { groupPresets: [], numberPresets: [] };
+    }
+    const raw = fs.readFileSync(presetsFilePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    return {
+      groupPresets: Array.isArray(parsed.groupPresets) ? parsed.groupPresets : [],
+      numberPresets: Array.isArray(parsed.numberPresets) ? parsed.numberPresets : []
+    };
+  } catch (err) {
+    console.warn('Error reading saved presets:', err.message);
+    return { groupPresets: [], numberPresets: [] };
+  }
+}
+
+function writeSavedPresets(data) {
+  fs.mkdirSync(dataBaseDir, { recursive: true });
+  fs.writeFileSync(presetsFilePath, JSON.stringify(data, null, 2), 'utf8');
+}
 
 function resolveBrowserExecutablePath() {
   if (process.env.PUPPETEER_EXECUTABLE_PATH && fs.existsSync(process.env.PUPPETEER_EXECUTABLE_PATH)) {
@@ -891,8 +914,111 @@ app.get('/api/status', (req, res) => {
     qr: latestQrDataUrl,
     supportsAttachments: true,
     supportsReports: true,
+    supportsPresets: true,
     hasReport: !!latestTaskReport
   });
+});
+
+// Saved Group Batches & Number Lists (persistent in WA_DATA_DIR/saved_presets.json)
+function upsertPresetItem(key, idPrefix, name, payloadBuilder) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName) {
+    throw new Error('Preset name is required');
+  }
+  const presets = readSavedPresets();
+  const list = presets[key];
+  const existingIdx = list.findIndex((p) => (p.name || '').toLowerCase() === cleanName.toLowerCase());
+  const nowIso = new Date().toISOString();
+
+  const item = {
+    id: existingIdx >= 0 ? list[existingIdx].id : `${idPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    ...payloadBuilder(),
+    updatedAt: nowIso
+  };
+
+  if (existingIdx >= 0) {
+    list[existingIdx] = item;
+  } else {
+    list.unshift(item);
+  }
+  writeSavedPresets(presets);
+  return { item, list };
+}
+
+function deletePresetItem(key, id) {
+  const presets = readSavedPresets();
+  presets[key] = presets[key].filter((p) => p.id !== id);
+  writeSavedPresets(presets);
+  return presets[key];
+}
+
+app.get('/api/presets', (req, res) => {
+  const presets = readSavedPresets();
+  res.json({
+    success: true,
+    groupPresets: presets.groupPresets,
+    numberPresets: presets.numberPresets
+  });
+});
+
+app.post('/api/presets/groups', (req, res) => {
+  try {
+    const { name, groups } = req.body || {};
+    if (!Array.isArray(groups) || groups.length === 0) {
+      return res.status(400).json({ success: false, error: 'Select at least one group to save' });
+    }
+    const dedupMap = new Map();
+    groups.forEach((g) => {
+      if (g && g.id) {
+        dedupMap.set(g.id, {
+          id: String(g.id),
+          name: String(g.name || g.id),
+          participantsCount: Number(g.participantsCount) || 0
+        });
+      }
+    });
+    const cleanGroups = Array.from(dedupMap.values());
+    if (!cleanGroups.length) {
+      return res.status(400).json({ success: false, error: 'No valid groups provided' });
+    }
+    const { item, list } = upsertPresetItem('groupPresets', 'gp', name, () => ({ groups: cleanGroups }));
+    res.json({ success: true, preset: item, groupPresets: list });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/presets/groups/:id', (req, res) => {
+  const list = deletePresetItem('groupPresets', req.params.id);
+  res.json({ success: true, groupPresets: list });
+});
+
+app.post('/api/presets/numbers', (req, res) => {
+  try {
+    const { name, numbers } = req.body || {};
+    if (!Array.isArray(numbers) || numbers.length === 0) {
+      return res.status(400).json({ success: false, error: 'Provide at least one phone number to save' });
+    }
+    const cleanedSet = new Set();
+    numbers.forEach((n) => {
+      const digits = String(n).replace(/\D/g, '');
+      if (digits.length >= 10) cleanedSet.add(digits);
+    });
+    const cleanNumbers = Array.from(cleanedSet);
+    if (!cleanNumbers.length) {
+      return res.status(400).json({ success: false, error: 'No valid phone numbers found to save' });
+    }
+    const { item, list } = upsertPresetItem('numberPresets', 'np', name, () => ({ numbers: cleanNumbers }));
+    res.json({ success: true, preset: item, numberPresets: list });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/presets/numbers/:id', (req, res) => {
+  const list = deletePresetItem('numberPresets', req.params.id);
+  res.json({ success: true, numberPresets: list });
 });
 
 app.get('/api/last-report', (req, res) => {

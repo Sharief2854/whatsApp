@@ -386,6 +386,59 @@
       font-size: 1.25rem;
       flex-shrink: 0;
     }
+    /* Saved Batch / Contact List Presets */
+    .presets-bar {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+    .presets-chip-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .preset-chip {
+      display: inline-flex;
+      align-items: center;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      border-radius: 999px;
+      overflow: hidden;
+      transition: all 0.15s ease;
+    }
+    .preset-chip:hover {
+      border-color: var(--wa-teal);
+      background: #dcfce7;
+    }
+    .preset-chip-btn {
+      border: none;
+      background: transparent;
+      color: #065f46;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .preset-chip-del {
+      border: none;
+      border-left: 1px solid #bbf7d0;
+      background: transparent;
+      color: #64748b;
+      font-size: 0.78rem;
+      padding: 4px 8px;
+      cursor: pointer;
+      line-height: 1;
+    }
+    .preset-chip-del:hover {
+      background: #fee2e2;
+      color: #dc2626;
+    }
   </style>
 </head>
 <body>
@@ -763,32 +816,70 @@
 
               <!-- Section A: Numbers Input -->
               <div id="msgNumbersSection">
-                <ul class="nav nav-pills mb-3" role="tablist">
-                  <li class="nav-item">
-                    <button class="nav-link active py-1 px-3 small" data-bs-toggle="pill" data-bs-target="#msg-paste-pill" type="button">
-                      <i class="bi bi-pencil-square me-1"></i> Paste Numbers
+                <!-- Saved Contact Number Lists Bar -->
+                <div class="presets-bar">
+                  <div class="d-flex justify-content-between align-items-center">
+                    <span class="small fw-bold text-dark">
+                      <i class="bi bi-bookmark-star-fill text-primary me-1"></i> Saved Number Lists
+                      <small class="text-muted fw-normal">(Click to add)</small>
+                    </span>
+                    <button type="button" id="saveNumberPresetBtn" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold" style="font-size: 0.75rem;" onclick="openSavePresetModal('numbers')">
+                      <i class="bi bi-bookmark-plus me-1"></i> Save Numbers
                     </button>
-                  </li>
-                  <li class="nav-item">
-                    <button class="nav-link py-1 px-3 small" data-bs-toggle="pill" data-bs-target="#msg-file-pill" type="button">
-                      <i class="bi bi-file-earmark-spreadsheet me-1"></i> Upload Excel / CSV
-                    </button>
-                  </li>
-                </ul>
+                  </div>
+                  <div id="numberPresetsList" class="presets-chip-wrap">
+                    <small class="text-muted" style="font-size: 0.75rem;">No saved number lists yet. Add numbers below and click Save Numbers.</small>
+                  </div>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <ul class="nav nav-pills" id="msgNumbersTabs" role="tablist">
+                    <li class="nav-item">
+                      <button class="nav-link active py-1 px-3 small" id="msg-paste-tab" data-bs-toggle="pill" data-bs-target="#msg-paste-pill" type="button">
+                        <i class="bi bi-pencil-square me-1"></i> Paste Numbers
+                      </button>
+                    </li>
+                    <li class="nav-item">
+                      <button class="nav-link py-1 px-3 small" id="msg-file-tab" data-bs-toggle="pill" data-bs-target="#msg-file-pill" type="button">
+                        <i class="bi bi-file-earmark-spreadsheet me-1"></i> Upload Excel / CSV
+                      </button>
+                    </li>
+                  </ul>
+                  <button type="button" class="btn btn-link btn-sm text-danger text-decoration-none p-0" style="font-size: 0.76rem;" onclick="clearMsgNumbers()">
+                    Clear Numbers
+                  </button>
+                </div>
 
                 <div class="tab-content">
                   <div class="tab-pane fade show active" id="msg-paste-pill">
-                    <textarea id="msgNumbersTextArea" class="form-control" rows="3" placeholder="Enter recipient numbers (e.g. 919876543210)&#10;One number per line or separated by commas"></textarea>
+                    <textarea id="msgNumbersTextArea" class="form-control" rows="3" placeholder="Enter recipient numbers (e.g. 919876543210)&#10;One number per line or separated by commas" oninput="updateMsgNumbersCount()"></textarea>
+                    <small id="msgNumbersCountText" class="text-muted mt-1 d-block" style="font-size: 0.75rem;">0 valid numbers entered</small>
                   </div>
                   <div class="tab-pane fade" id="msg-file-pill">
                     <input class="form-control" type="file" id="msgFileInput" accept=".csv, .xlsx, .xls">
-                    <small class="text-muted mt-1 d-block">Upload an Excel or CSV file containing contact numbers.</small>
+                    <small class="text-muted mt-1 d-block">Upload an Excel or CSV file containing contact numbers (can also be saved via Save Numbers above).</small>
                   </div>
                 </div>
               </div>
 
-              <!-- Section B: Groups Bulk Selection (Dual Panel with Selected Groups on the Right) -->
+              <!-- Section B: Groups Bulk Selection (Saved Batches + Dual Panel with Selected Groups on the Right) -->
               <div id="msgGroupsSection" style="display: none;">
+                <!-- Saved Group Batches Bar -->
+                <div class="presets-bar">
+                  <div class="d-flex justify-content-between align-items-center">
+                    <span class="small fw-bold text-dark">
+                      <i class="bi bi-bookmarks-fill text-success me-1"></i> Saved Group Batches
+                      <small class="text-muted fw-normal">(Click a batch to add its groups)</small>
+                    </span>
+                    <button type="button" id="saveGroupPresetBtn" class="btn btn-outline-success btn-sm py-0 px-2 fw-semibold" style="font-size: 0.75rem;" onclick="openSavePresetModal('groups')">
+                      <i class="bi bi-bookmark-plus me-1"></i> Save Selected as Batch
+                    </button>
+                  </div>
+                  <div id="groupPresetsList" class="presets-chip-wrap">
+                    <small class="text-muted" style="font-size: 0.75rem;">No saved batches yet (e.g. PFS). Select groups below and click Save Selected as Batch.</small>
+                  </div>
+                </div>
+
                 <div class="row g-3">
                   <!-- Left: Available Groups Checklist -->
                   <div class="col-md-7">
@@ -1061,6 +1152,34 @@
           <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
           <button type="button" class="btn btn-success btn-sm fw-semibold" onclick="downloadTaskReportExcel()">
             <i class="bi bi-download me-1"></i> Download Excel (.xlsx)
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Save Group Batch / Number List Modal -->
+  <div class="modal fade" id="savePresetModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header bg-light">
+          <h6 class="modal-title fw-bold mb-0" id="savePresetModalTitle">Save Preset</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="small text-muted mb-2" id="savePresetModalDesc"></p>
+          <label for="presetNameInput" class="form-label small fw-semibold">Batch / List Name</label>
+          <input type="text" id="presetNameInput" class="form-control" placeholder="e.g. PFS, Java Batch, Leads..." autocomplete="off">
+          <div id="existingPresetNamesWrap" class="mt-2 d-none">
+            <small class="text-muted d-block mb-1" style="font-size: 0.73rem;">Click an existing name to update/overwrite it:</small>
+            <div id="existingPresetNamesHint" class="d-flex flex-wrap gap-1"></div>
+          </div>
+          <div id="presetNameError" class="text-danger small mt-2 d-none"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" id="confirmSavePresetBtn" class="btn btn-success btn-sm fw-semibold" onclick="confirmSavePreset()">
+            <i class="bi bi-bookmark-check-fill me-1"></i> Save
           </button>
         </div>
       </div>

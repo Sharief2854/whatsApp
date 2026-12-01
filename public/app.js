@@ -71,6 +71,16 @@ const filterCountAll = document.getElementById('filterCountAll');
 const filterCountSuccess = document.getElementById('filterCountSuccess');
 const filterCountFailed = document.getElementById('filterCountFailed');
 const reportTableBody = document.getElementById('reportTableBody');
+const groupPresetsList = document.getElementById('groupPresetsList');
+const numberPresetsList = document.getElementById('numberPresetsList');
+const msgNumbersTextArea = document.getElementById('msgNumbersTextArea');
+const msgNumbersCountText = document.getElementById('msgNumbersCountText');
+const presetNameInput = document.getElementById('presetNameInput');
+const presetNameError = document.getElementById('presetNameError');
+const savePresetModalTitle = document.getElementById('savePresetModalTitle');
+const savePresetModalDesc = document.getElementById('savePresetModalDesc');
+const existingPresetNamesWrap = document.getElementById('existingPresetNamesWrap');
+const existingPresetNamesHint = document.getElementById('existingPresetNamesHint');
 const sendBtn = document.getElementById('sendBtn');
 const stopSendBtn = document.getElementById('stopSendBtn');
 
@@ -81,6 +91,10 @@ let latestTaskReport = null;
 let currentReportFilter = 'all';
 let lastSavedReportPath = null;
 let lastAutoSavedReportId = null;
+let savedGroupPresets = [];
+let savedNumberPresets = [];
+let pendingPresetMode = 'groups';
+let pendingNumbersToSave = [];
 
 // Electron Auto-Updater notification handling
 if (window.electronAPI && window.electronAPI.onUpdateAvailable) {
@@ -138,12 +152,13 @@ socket.on('connect', async () => {
   try {
     const res = await fetch('/api/status');
     const data = await safeJson(res);
-    if (!data.supportsAttachments || !data.supportsReports) {
+    if (!data.supportsAttachments || !data.supportsReports || !data.supportsPresets) {
       if (restartNoticeBanner) restartNoticeBanner.classList.remove('d-none');
-      appendLog('Notice: Backend server is outdated and needs restart to enable attachments & Excel reports. Please close and reopen the app.', 'warning');
+      appendLog('Notice: Backend server is outdated and needs restart to enable attachments, Excel reports & saved batches. Please close and reopen the app.', 'warning');
     } else if (restartNoticeBanner) {
       restartNoticeBanner.classList.add('d-none');
     }
+    fetchPresets();
     if (data.connected) {
       setConnectedState();
     } else if (data.hasQr && data.qr) {
@@ -1080,6 +1095,306 @@ function selectAllMsgGroups(check) {
   renderSelectedMsgGroups();
 }
 
+// --- SAVED GROUP BATCHES & CONTACT NUMBER LISTS ---
+async function fetchPresets() {
+  try {
+    const res = await fetch('/api/presets');
+    if (!res.ok) return;
+    const data = await safeJson(res);
+    if (data.success) {
+      savedGroupPresets = Array.isArray(data.groupPresets) ? data.groupPresets : [];
+      savedNumberPresets = Array.isArray(data.numberPresets) ? data.numberPresets : [];
+      renderGroupPresets();
+      renderNumberPresets();
+    }
+  } catch (err) {
+    console.warn('Could not load saved presets:', err.message);
+  }
+}
+
+function renderPresetBar(containerEl, list, emptyMsg, type) {
+  if (!containerEl) return;
+  if (!list.length) {
+    containerEl.innerHTML = `<small class="text-muted" style="font-size: 0.75rem;">${escapeHtml(emptyMsg)}</small>`;
+    return;
+  }
+
+  containerEl.innerHTML = '';
+  const iconClass = type === 'groups' ? 'bi-people-fill' : 'bi-telephone-fill';
+  const unit = type === 'groups' ? 'groups' : 'nums';
+
+  list.forEach((preset) => {
+    const count = type === 'groups' ? (preset.groups || []).length : (preset.numbers || []).length;
+    const chip = document.createElement('div');
+    chip.className = 'preset-chip';
+
+    const mainBtn = document.createElement('button');
+    mainBtn.type = 'button';
+    mainBtn.className = 'preset-chip-btn';
+    mainBtn.title = type === 'groups'
+      ? `Click to add "${preset.name}" (${count} groups) to Selected Groups`
+      : `Click to add "${preset.name}" (${count} numbers) to recipient list`;
+    mainBtn.innerHTML = `<i class="bi ${iconClass}"></i> <span>${escapeHtml(preset.name)}</span> <span class="badge bg-success-subtle text-success rounded-pill">${count} ${unit}</span>`;
+    mainBtn.addEventListener('click', () => {
+      if (type === 'groups') applyGroupPreset(preset.id);
+      else applyNumberPreset(preset.id);
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'preset-chip-del';
+    delBtn.title = `Delete "${preset.name}"`;
+    delBtn.innerHTML = '<i class="bi bi-x-lg"></i>';
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      deletePreset(type, preset.id, preset.name);
+    });
+
+    chip.appendChild(mainBtn);
+    chip.appendChild(delBtn);
+    containerEl.appendChild(chip);
+  });
+}
+
+function renderGroupPresets() {
+  renderPresetBar(
+    groupPresetsList,
+    savedGroupPresets,
+    'No saved batches yet (e.g. PFS). Select groups below and click Save Selected as Batch.',
+    'groups'
+  );
+}
+
+function renderNumberPresets() {
+  renderPresetBar(
+    numberPresetsList,
+    savedNumberPresets,
+    'No saved number lists yet. Add numbers below and click Save Numbers.',
+    'numbers'
+  );
+}
+
+function applyGroupPreset(presetId) {
+  const preset = savedGroupPresets.find((p) => p.id === presetId);
+  if (!preset || !Array.isArray(preset.groups)) return;
+
+  let addedCount = 0;
+  preset.groups.forEach((savedGroup) => {
+    const liveGroup = allGroups.find((g) => g.id === savedGroup.id);
+    const groupObj = liveGroup || savedGroup;
+    if (!selectedMsgGroups.has(groupObj.id)) {
+      addedCount++;
+    }
+    selectedMsgGroups.set(groupObj.id, groupObj);
+  });
+
+  filterMsgGroupChecklist();
+  renderSelectedMsgGroups();
+  appendLog(`Added "${preset.name}" batch (${preset.groups.length} group(s), ${addedCount} newly added) to selection.`, 'success');
+}
+
+function applyNumberPreset(presetId) {
+  const preset = savedNumberPresets.find((p) => p.id === presetId);
+  if (!preset || !Array.isArray(preset.numbers) || !msgNumbersTextArea) return;
+
+  // Switch to Paste Numbers pill so loaded numbers are visible & editable
+  const pasteTabEl = document.getElementById('msg-paste-tab');
+  if (pasteTabEl && window.bootstrap) {
+    window.bootstrap.Tab.getOrCreateInstance(pasteTabEl).show();
+  }
+
+  const existingRaw = msgNumbersTextArea.value.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
+  const existingSet = new Set(existingRaw.map((n) => n.replace(/\D/g, '')).filter(Boolean));
+  const merged = [...existingRaw];
+  let newlyAdded = 0;
+
+  preset.numbers.forEach((num) => {
+    const clean = String(num).replace(/\D/g, '');
+    if (clean && !existingSet.has(clean)) {
+      existingSet.add(clean);
+      merged.push(clean);
+      newlyAdded++;
+    }
+  });
+
+  msgNumbersTextArea.value = merged.join('\n');
+  updateMsgNumbersCount();
+  appendLog(`Loaded saved list "${preset.name}" (${preset.numbers.length} numbers, ${newlyAdded} newly added).`, 'success');
+}
+
+function updateMsgNumbersCount() {
+  if (!msgNumbersTextArea || !msgNumbersCountText) return;
+  const nums = msgNumbersTextArea.value
+    .split(/[\n,;]+/)
+    .map((s) => s.replace(/\D/g, ''))
+    .filter((d) => d.length >= 10);
+  const uniqueCount = new Set(nums).size;
+  msgNumbersCountText.textContent = `${uniqueCount} valid number${uniqueCount === 1 ? '' : 's'} entered`;
+}
+
+function clearMsgNumbers() {
+  if (msgNumbersTextArea) msgNumbersTextArea.value = '';
+  updateMsgNumbersCount();
+}
+
+async function openSavePresetModal(mode) {
+  pendingPresetMode = mode;
+  pendingNumbersToSave = [];
+  if (presetNameError) {
+    presetNameError.textContent = '';
+    presetNameError.classList.add('d-none');
+  }
+  if (presetNameInput) presetNameInput.value = '';
+
+  let existingList = [];
+  if (mode === 'groups') {
+    if (selectedMsgGroups.size === 0) {
+      return alert('Please select at least one group first before saving a batch.');
+    }
+    if (savePresetModalTitle) savePresetModalTitle.textContent = 'Save Group Batch';
+    if (savePresetModalDesc) {
+      savePresetModalDesc.textContent = `Save ${selectedMsgGroups.size} selected group(s) as a reusable batch (e.g. "PFS").`;
+    }
+    existingList = savedGroupPresets;
+  } else {
+    const activeTabEl = document.querySelector('#msgNumbersTabs .nav-link.active');
+    const isPasteActive = !activeTabEl || activeTabEl.getAttribute('data-bs-target') === '#msg-paste-pill';
+    const nums = await extractNumbers(isPasteActive ? 'paste' : 'file', 'msgNumbersTextArea', 'msgFileInput', 'msgDefaultCountryCode');
+    if (!nums.length) {
+      return alert('Please enter or upload at least one valid phone number first.');
+    }
+    pendingNumbersToSave = nums;
+    if (savePresetModalTitle) savePresetModalTitle.textContent = 'Save Phone Number List';
+    if (savePresetModalDesc) {
+      savePresetModalDesc.textContent = `Save ${nums.length} valid phone number(s) inside the app for 1-click reuse.`;
+    }
+    existingList = savedNumberPresets;
+  }
+
+  if (existingPresetNamesWrap && existingPresetNamesHint) {
+    existingPresetNamesHint.innerHTML = '';
+    if (existingList.length > 0) {
+      existingList.forEach((p) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-outline-secondary btn-sm py-0 px-2';
+        btn.style.fontSize = '0.73rem';
+        btn.textContent = p.name;
+        btn.addEventListener('click', () => {
+          if (presetNameInput) presetNameInput.value = p.name;
+        });
+        existingPresetNamesHint.appendChild(btn);
+      });
+      existingPresetNamesWrap.classList.remove('d-none');
+    } else {
+      existingPresetNamesWrap.classList.add('d-none');
+    }
+  }
+
+  const modalEl = document.getElementById('savePresetModal');
+  if (modalEl && window.bootstrap) {
+    const modal = window.bootstrap.Modal.getOrCreateInstance(modalEl);
+    modal.show();
+    setTimeout(() => {
+      if (presetNameInput) presetNameInput.focus();
+    }, 200);
+  }
+}
+
+async function confirmSavePreset() {
+  const name = presetNameInput ? presetNameInput.value.trim() : '';
+  if (!name) {
+    if (presetNameError) {
+      presetNameError.textContent = 'Please enter a name (e.g. PFS).';
+      presetNameError.classList.remove('d-none');
+    }
+    return;
+  }
+
+  try {
+    let url = '/api/presets/groups';
+    let body = {};
+    if (pendingPresetMode === 'groups') {
+      body = {
+        name,
+        groups: Array.from(selectedMsgGroups.values()).map((g) => ({
+          id: g.id,
+          name: g.name,
+          participantsCount: g.participantsCount || 0
+        }))
+      };
+    } else {
+      url = '/api/presets/numbers';
+      body = { name, numbers: pendingNumbersToSave };
+    }
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const data = await safeJson(res);
+    if (!data.success) {
+      if (presetNameError) {
+        presetNameError.textContent = data.error || 'Could not save preset.';
+        presetNameError.classList.remove('d-none');
+      }
+      return;
+    }
+
+    if (pendingPresetMode === 'groups') {
+      savedGroupPresets = data.groupPresets || [];
+      renderGroupPresets();
+      appendLog(`Saved group batch "${name}" (${body.groups.length} groups).`, 'success');
+    } else {
+      savedNumberPresets = data.numberPresets || [];
+      renderNumberPresets();
+      appendLog(`Saved number list "${name}" (${body.numbers.length} numbers).`, 'success');
+    }
+
+    const modalEl = document.getElementById('savePresetModal');
+    if (modalEl && window.bootstrap) {
+      window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+    }
+  } catch (err) {
+    if (presetNameError) {
+      presetNameError.textContent = err.message;
+      presetNameError.classList.remove('d-none');
+    }
+  }
+}
+
+async function deletePreset(type, id, name) {
+  if (!confirm(`Delete saved ${type === 'groups' ? 'group batch' : 'number list'} "${name}"?`)) {
+    return;
+  }
+  try {
+    const res = await fetch(`/api/presets/${type}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const data = await safeJson(res);
+    if (data.success) {
+      if (type === 'groups') {
+        savedGroupPresets = data.groupPresets || [];
+        renderGroupPresets();
+      } else {
+        savedNumberPresets = data.numberPresets || [];
+        renderNumberPresets();
+      }
+      appendLog(`Deleted saved ${type === 'groups' ? 'batch' : 'list'} "${name}".`, 'info');
+    }
+  } catch (err) {
+    appendLog(`Failed to delete preset: ${err.message}`, 'error');
+  }
+}
+
+if (presetNameInput) {
+  presetNameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      confirmSavePreset();
+    }
+  });
+}
+
 // --- ATTACHMENT HANDLING (Tab 2) ---
 function formatFileSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
@@ -1252,7 +1567,7 @@ async function startBulkSend() {
       name: g.name
     }));
   } else {
-    const isPasteActive = document.querySelector('#pane-msg .nav-pills .nav-link.active').getAttribute('data-bs-target') === '#msg-paste-pill';
+    const isPasteActive = document.querySelector('#msgNumbersTabs .nav-link.active').getAttribute('data-bs-target') === '#msg-paste-pill';
     targets = await extractNumbers(isPasteActive ? 'paste' : 'file', 'msgNumbersTextArea', 'msgFileInput', 'msgDefaultCountryCode');
     if (!targets.length) return alert('Please provide phone numbers to send to.');
   }

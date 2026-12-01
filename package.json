@@ -1,6 +1,6 @@
 {
   "name": "whatsapp-automation-hub",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "WhatsApp Automation Hub - Developed by Sharief",
   "main": "electron-main.js",
   "scripts": {

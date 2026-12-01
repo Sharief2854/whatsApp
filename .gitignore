@@ -6,6 +6,7 @@ dist/
 # WhatsApp Web Session & Authentication data (CRITICAL: Never commit session tokens)
 .wwebjs_auth/
 .wwebjs_cache/
+saved_presets.json
 
 # Environment Variables & Local Config
 .env
