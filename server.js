@@ -83,6 +83,7 @@ let isAddingActive = false;
 let shouldStopAdding = false;
 let latestQrDataUrl = null;
 let isClientReady = false;
+let latestTaskReport = null;
 
 // Initialize WhatsApp Web Client
 function initWhatsAppClient() {
@@ -237,6 +238,14 @@ app.post('/api/start-add', async (req, res) => {
 
   // Execute background addition process
   (async () => {
+    const startedAt = new Date().toLocaleString();
+    const reportResults = [];
+    let groupName = 'WhatsApp Group';
+    let successCount = 0;
+    let failedCount = 0;
+    const total = numbers.length;
+    let processed = 0;
+
     try {
       // 1. Get group basic info directly without triggering getChatById/getChatModel serialization
       const groupInfo = await client.pupPage.evaluate((gId) => {
@@ -251,12 +260,10 @@ app.post('/api/start-add', async (req, res) => {
           return { name: 'WhatsApp Group', isAdmin: true };
         }
       }, groupId);
-
-      const total = numbers.length;
-      let processed = 0;
+      groupName = groupInfo.name || 'WhatsApp Group';
 
       io.emit('progress', { current: 0, total });
-      io.emit('log', { message: `Target group: "${groupInfo.name}". Total numbers: ${total}`, type: 'info' });
+      io.emit('log', { message: `Target group: "${groupName}". Total numbers: ${total}`, type: 'info' });
 
       for (let i = 0; i < total; i += batchSize) {
         if (shouldStopAdding) {
@@ -273,6 +280,10 @@ app.post('/api/start-add', async (req, res) => {
           const participantId = `${cleanNum}@c.us`;
 
           io.emit('log', { message: `Adding +${cleanNum}...`, type: 'info' });
+
+          let itemStatus = 'Failed';
+          let itemReason = 'Unknown error';
+          let itemCode = 500;
 
           try {
             // Direct participant add via WhatsApp internal RPC
@@ -292,9 +303,9 @@ app.post('/api/start-add', async (req, res) => {
                 const code = rpc ? rpc.code : 400;
 
                 const codeMessages = {
-                  200: 'The participant was added successfully',
-                  403: 'Privacy settings require an invite link (Sent invite link)',
-                  404: 'The phone number is not registered on WhatsApp',
+                  200: 'Added to group successfully',
+                  403: 'Privacy settings restrict direct add (Invite link sent)',
+                  404: 'Phone number is not registered on WhatsApp',
                   408: 'Recently left the group; cannot add directly',
                   409: 'Already a group member',
                   417: 'Cannot be added to community directly',
@@ -303,27 +314,52 @@ app.post('/api/start-add', async (req, res) => {
 
                 return {
                   code: code || 200,
-                  message: codeMessages[code] || (code === 200 ? 'Successfully added' : `Result code ${code}`)
+                  message: codeMessages[code] || (code === 200 ? 'Added to group successfully' : `Result code ${code}`)
                 };
               } catch (evalErr) {
                 return { code: 500, message: evalErr.message || evalErr.toString() };
               }
             }, groupId, participantId);
 
+            itemCode = result.code;
+            itemReason = result.message;
+
             if (result.code === 200) {
+              itemStatus = 'Success';
+              successCount++;
               io.emit('log', { message: `+${cleanNum}: Successfully added to group!`, type: 'success' });
-            } else if (result.code === 403) {
-              io.emit('log', { message: `+${cleanNum}: Privacy restricted. Sent group invite.`, type: 'warning' });
-            } else if (result.code === 409) {
-              io.emit('log', { message: `+${cleanNum}: Already a group member.`, type: 'info' });
-            } else if (result.code === 404) {
-              io.emit('log', { message: `+${cleanNum}: Not registered on WhatsApp.`, type: 'error' });
             } else {
-              io.emit('log', { message: `+${cleanNum}: ${result.message}`, type: 'warning' });
+              itemStatus = 'Failed';
+              failedCount++;
+              if (result.code === 403) {
+                io.emit('log', { message: `+${cleanNum}: Privacy restricted. Sent group invite.`, type: 'warning' });
+              } else if (result.code === 409) {
+                io.emit('log', { message: `+${cleanNum}: Already a group member.`, type: 'info' });
+              } else if (result.code === 404) {
+                io.emit('log', { message: `+${cleanNum}: Not registered on WhatsApp.`, type: 'error' });
+              } else {
+                io.emit('log', { message: `+${cleanNum}: ${result.message}`, type: 'warning' });
+              }
             }
           } catch (numErr) {
-            io.emit('log', { message: `+${cleanNum} failed: ${numErr.message}`, type: 'error' });
+            itemStatus = 'Failed';
+            itemCode = 500;
+            itemReason = numErr.message || String(numErr);
+            failedCount++;
+            io.emit('log', { message: `+${cleanNum} failed: ${itemReason}`, type: 'error' });
           }
+
+          reportResults.push({
+            index: reportResults.length + 1,
+            recipient: `+${cleanNum}`,
+            identifier: cleanNum,
+            type: 'Phone Number',
+            targetGroup: groupName,
+            status: itemStatus,
+            reason: itemReason,
+            code: itemCode,
+            timestamp: new Date().toLocaleString()
+          });
 
           processed++;
           io.emit('progress', { current: processed, total });
@@ -335,13 +371,70 @@ app.post('/api/start-add', async (req, res) => {
           }
         }
       }
+
+      // Include unprocessed numbers if stopped early so full batch accounts cleanly
+      if (shouldStopAdding && reportResults.length < total) {
+        for (let k = reportResults.length; k < total; k++) {
+          const cleanNum = String(numbers[k]).replace(/\D/g, '');
+          failedCount++;
+          reportResults.push({
+            index: reportResults.length + 1,
+            recipient: `+${cleanNum}`,
+            identifier: cleanNum,
+            type: 'Phone Number',
+            targetGroup: groupName,
+            status: 'Failed',
+            reason: 'Stopped by user before processing',
+            code: 0,
+            timestamp: new Date().toLocaleString()
+          });
+        }
+      }
+
+      latestTaskReport = {
+        id: Date.now(),
+        taskType: 'add_members',
+        taskLabel: `Add Members to "${groupName}"`,
+        targetSummary: groupName,
+        startedAt,
+        finishedAt: new Date().toLocaleString(),
+        stoppedEarly: shouldStopAdding,
+        total,
+        processed,
+        successCount,
+        failedCount,
+        results: reportResults
+      };
+
+      io.emit('log', {
+        message: `Add Members finished: ${successCount} successful, ${failedCount} unsuccessful.`,
+        type: successCount > 0 ? 'success' : 'warning'
+      });
+      io.emit('task_report', latestTaskReport);
     } catch (err) {
       console.error('Fatal execution error:', err);
       io.emit('log', { message: `Fatal execution error: ${err.message || err.toString()}`, type: 'error' });
+      if (reportResults.length > 0) {
+        latestTaskReport = {
+          id: Date.now(),
+          taskType: 'add_members',
+          taskLabel: `Add Members to "${groupName}"`,
+          targetSummary: groupName,
+          startedAt,
+          finishedAt: new Date().toLocaleString(),
+          stoppedEarly: true,
+          total,
+          processed,
+          successCount,
+          failedCount,
+          results: reportResults
+        };
+        io.emit('task_report', latestTaskReport);
+      }
     } finally {
       isAddingActive = false;
       shouldStopAdding = false;
-      io.emit('completed');
+      io.emit('completed', latestTaskReport);
     }
   })();
 });
@@ -410,12 +503,18 @@ app.post('/api/send-bulk', handleBulkUpload, async (req, res) => {
   res.json({ success: true, message: 'Bulk messaging started' });
 
   (async () => {
+    const startedAt = new Date().toLocaleString();
+    const reportResults = [];
+    const total = targets.length;
+    const attachmentNames = mediaItems.length ? mediaItems.map((m) => m.filename).join(', ') : 'None';
+    let sentCount = 0;
+    let failedCount = 0;
+    let processed = 0;
+
     try {
-      const total = targets.length;
-      let sentCount = 0;
       io.emit('progress', { current: 0, total });
       const attachSummary = mediaItems.length
-        ? ` with ${mediaItems.length} file(s): ${mediaItems.map((m) => m.filename).join(', ')}`
+        ? ` with ${mediaItems.length} file(s): ${attachmentNames}`
         : '';
       io.emit('log', { message: `Started sending messages${attachSummary} to ${total} ${targetType === 'groups' ? 'groups' : 'numbers'}...`, type: 'info' });
 
@@ -428,15 +527,21 @@ app.post('/api/send-bulk', handleBulkUpload, async (req, res) => {
         const target = targets[i];
         let chatId = '';
         let displayName = '';
+        let identifier = '';
 
         if (targetType === 'groups') {
           chatId = target.id;
           displayName = target.name || target.id;
+          identifier = target.id;
         } else {
           const cleanNum = String(target).replace(/\D/g, '');
           chatId = `${cleanNum}@c.us`;
           displayName = `+${cleanNum}`;
+          identifier = cleanNum;
         }
+
+        let itemStatus = 'Failed';
+        let itemReason = 'Unknown error';
 
         try {
           // Verify individual phone number exists on WhatsApp & resolve canonical WID
@@ -495,12 +600,31 @@ app.post('/api/send-bulk', handleBulkUpload, async (req, res) => {
             }
           }
           io.emit('log', { message: `Message delivered to ${displayName}`, type: 'success' });
+          itemStatus = 'Success';
+          itemReason = mediaItems.length
+            ? `Delivered message & ${mediaItems.length} attachment(s)`
+            : 'Delivered successfully';
           sentCount++;
         } catch (sendErr) {
-          io.emit('log', { message: `Failed for ${displayName}: ${sendErr.message || String(sendErr)}`, type: 'error' });
+          itemStatus = 'Failed';
+          itemReason = sendErr.message || String(sendErr);
+          failedCount++;
+          io.emit('log', { message: `Failed for ${displayName}: ${itemReason}`, type: 'error' });
         }
 
-        io.emit('progress', { current: i + 1, total });
+        reportResults.push({
+          index: reportResults.length + 1,
+          recipient: displayName,
+          identifier,
+          type: targetType === 'groups' ? 'Group' : 'Phone Number',
+          attachments: attachmentNames,
+          status: itemStatus,
+          reason: itemReason,
+          timestamp: new Date().toLocaleString()
+        });
+
+        processed++;
+        io.emit('progress', { current: processed, total });
 
         // Safe pacing between messages
         if (i + 1 < total && !shouldStopMessaging) {
@@ -509,14 +633,72 @@ app.post('/api/send-bulk', handleBulkUpload, async (req, res) => {
         }
       }
 
-      io.emit('log', { message: `Bulk message run finished. (${sentCount}/${total} sent successfully)`, type: 'success' });
+      // Include unprocessed targets if user stopped mid-run
+      if (shouldStopMessaging && reportResults.length < total) {
+        for (let k = reportResults.length; k < total; k++) {
+          const target = targets[k];
+          const isGroup = targetType === 'groups';
+          const cleanNum = isGroup ? '' : String(target).replace(/\D/g, '');
+          failedCount++;
+          reportResults.push({
+            index: reportResults.length + 1,
+            recipient: isGroup ? (target.name || target.id) : `+${cleanNum}`,
+            identifier: isGroup ? target.id : cleanNum,
+            type: isGroup ? 'Group' : 'Phone Number',
+            attachments: attachmentNames,
+            status: 'Failed',
+            reason: 'Stopped by user before sending',
+            timestamp: new Date().toLocaleString()
+          });
+        }
+      }
+
+      latestTaskReport = {
+        id: Date.now(),
+        taskType: 'bulk_message',
+        taskLabel: `Bulk Message (${targetType === 'groups' ? 'WhatsApp Groups' : 'Phone Numbers'})`,
+        targetSummary: `${total} ${targetType === 'groups' ? 'Groups' : 'Numbers'}`,
+        attachments: attachmentNames,
+        startedAt,
+        finishedAt: new Date().toLocaleString(),
+        stoppedEarly: shouldStopMessaging,
+        total,
+        processed,
+        successCount: sentCount,
+        failedCount,
+        results: reportResults
+      };
+
+      io.emit('log', {
+        message: `Bulk message run finished: ${sentCount} successful, ${failedCount} unsuccessful.`,
+        type: sentCount > 0 ? 'success' : 'warning'
+      });
+      io.emit('task_report', latestTaskReport);
     } catch (err) {
       console.error('Fatal messaging error:', err);
       io.emit('log', { message: `Fatal messaging error: ${err.message || String(err)}`, type: 'error' });
+      if (reportResults.length > 0) {
+        latestTaskReport = {
+          id: Date.now(),
+          taskType: 'bulk_message',
+          taskLabel: `Bulk Message (${targetType === 'groups' ? 'WhatsApp Groups' : 'Phone Numbers'})`,
+          targetSummary: `${total} ${targetType === 'groups' ? 'Groups' : 'Numbers'}`,
+          attachments: attachmentNames,
+          startedAt,
+          finishedAt: new Date().toLocaleString(),
+          stoppedEarly: true,
+          total,
+          processed,
+          successCount: sentCount,
+          failedCount,
+          results: reportResults
+        };
+        io.emit('task_report', latestTaskReport);
+      }
     } finally {
       isMessagingActive = false;
       shouldStopMessaging = false;
-      io.emit('completed');
+      io.emit('completed', latestTaskReport);
     }
   })();
 });
@@ -572,7 +754,15 @@ app.get('/api/status', (req, res) => {
     connected: isClientReady,
     hasQr: !!latestQrDataUrl,
     qr: latestQrDataUrl,
-    supportsAttachments: true
+    supportsAttachments: true,
+    hasReport: !!latestTaskReport
+  });
+});
+
+app.get('/api/last-report', (req, res) => {
+  res.json({
+    success: true,
+    report: latestTaskReport
   });
 });
 
@@ -595,6 +785,9 @@ io.on('connection', (socket) => {
     socket.emit('ready');
   } else if (latestQrDataUrl) {
     socket.emit('qr', latestQrDataUrl);
+  }
+  if (latestTaskReport) {
+    socket.emit('task_report', latestTaskReport);
   }
 });
 

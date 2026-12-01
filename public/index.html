@@ -19,10 +19,13 @@
       color: #1e293b;
     }
     .header-bar {
+      position: sticky;
+      top: 0;
+      z-index: 1030;
       background: var(--wa-teal);
       color: white;
       padding: 12px 20px;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.08);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.12);
     }
     .main-container {
       width: 100%;
@@ -31,7 +34,18 @@
     }
     .logs-sidebar {
       position: sticky;
-      top: 14px;
+      top: 78px;
+      height: calc(100vh - 94px);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .logs-console-card {
+      flex: 1;
+      min-height: 220px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
     }
     .live-dot {
       width: 8px;
@@ -111,8 +125,9 @@
       font-family: 'Consolas', 'Courier New', Courier, monospace;
       font-size: 0.8rem;
       line-height: 1.45;
-      height: calc(100vh - 285px);
-      min-height: 360px;
+      flex: 1;
+      min-height: 0;
+      height: auto;
       overflow-y: auto;
       border-radius: 8px;
       padding: 12px;
@@ -120,10 +135,12 @@
     @media (max-width: 991.98px) {
       .logs-sidebar {
         position: static;
+        height: auto;
       }
       .log-box {
         height: 300px;
         min-height: 260px;
+        flex: none;
       }
     }
     .log-item {
@@ -490,7 +507,7 @@
   <!-- ========================================== -->
   <div id="dashboardView" class="container-fluid px-2 px-md-3 py-3 d-none">
     <div class="main-container">
-      <div class="row g-3 align-items-start">
+      <div class="row g-3">
 
         <!-- LEFT SIDE: Operations Panel -->
         <div class="col-12 col-lg-7 col-xl-8">
@@ -897,12 +914,12 @@
       </div>
     </div> <!-- /END LEFT SIDE: Operations Panel -->
 
-    <!-- RIGHT SIDE: Progress & Live Activity Console -->
+    <!-- RIGHT SIDE: Sticky Progress, Task Report & Live Activity Console -->
     <div class="col-12 col-lg-5 col-xl-4">
       <div class="logs-sidebar">
 
         <!-- Task Progress Card -->
-        <div class="card p-3 mb-3">
+        <div class="card p-3 flex-shrink-0">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <span class="small fw-bold text-dark">
               <i class="bi bi-activity me-1 text-primary"></i>Task Progress
@@ -921,9 +938,31 @@
           </div>
         </div>
 
+        <!-- Task Summary & Excel Download Card (Shown after task completion) -->
+        <div id="taskReportCard" class="card p-3 border-success border-opacity-50 bg-success bg-opacity-10 flex-shrink-0 d-none">
+          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+            <div class="min-w-0" style="overflow: hidden;">
+              <div class="small fw-bold text-dark text-truncate" id="reportCardTitle">Task Summary</div>
+              <small class="text-muted d-block text-truncate" id="reportCardSubtitle" style="font-size: 0.73rem;"></small>
+            </div>
+            <div class="d-flex gap-1 flex-shrink-0">
+              <span class="badge bg-success" id="reportSuccessPill" style="font-size: 0.72rem;">0 OK</span>
+              <span class="badge bg-danger" id="reportFailedPill" style="font-size: 0.72rem;">0 Err</span>
+            </div>
+          </div>
+          <div class="d-flex gap-2">
+            <button type="button" id="downloadReportBtn" class="btn btn-success btn-sm flex-grow-1 fw-semibold" onclick="downloadTaskReportExcel()">
+              <i class="bi bi-file-earmark-excel-fill me-1"></i> Download Excel (.xlsx)
+            </button>
+            <button type="button" id="viewReportBtn" class="btn btn-outline-dark btn-sm bg-white" onclick="openReportModal()">
+              <i class="bi bi-table me-1"></i> View Details
+            </button>
+          </div>
+        </div>
+
         <!-- Live Activity Console Card -->
-        <div class="card p-3">
-          <div class="d-flex justify-content-between align-items-center mb-2">
+        <div class="card p-3 logs-console-card">
+          <div class="d-flex justify-content-between align-items-center mb-2 flex-shrink-0">
             <h6 class="fw-bold m-0 text-dark small d-flex align-items-center gap-2">
               <span class="live-dot"></span>
               <span><i class="bi bi-terminal me-1"></i>Live Activity Console</span>
@@ -950,6 +989,66 @@
     <span>WhatsApp Automation Hub &bull; <strong>Developed by Sharief</strong></span>
   </div>
 
+    </div>
+  </div>
+
+  <!-- Task Report Details Modal -->
+  <div class="modal fade" id="taskReportModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header bg-light">
+          <div>
+            <h5 class="modal-title fw-bold mb-0" id="modalReportTitle">Task Execution Report</h5>
+            <small class="text-muted" id="modalReportMeta"></small>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <ul class="nav nav-pills" id="reportFilterTabs">
+              <li class="nav-item">
+                <button type="button" class="nav-link active py-1 px-3 small" data-filter="all" onclick="setReportFilter('all')">
+                  All (<span id="filterCountAll">0</span>)
+                </button>
+              </li>
+              <li class="nav-item">
+                <button type="button" class="nav-link py-1 px-3 small" data-filter="Success" onclick="setReportFilter('Success')">
+                  <i class="bi bi-check-circle-fill text-success me-1"></i>Successful (<span id="filterCountSuccess">0</span>)
+                </button>
+              </li>
+              <li class="nav-item">
+                <button type="button" class="nav-link py-1 px-3 small" data-filter="Failed" onclick="setReportFilter('Failed')">
+                  <i class="bi bi-x-circle-fill text-danger me-1"></i>Unsuccessful (<span id="filterCountFailed">0</span>)
+                </button>
+              </li>
+            </ul>
+            <button type="button" class="btn btn-success btn-sm fw-semibold" onclick="downloadTaskReportExcel()">
+              <i class="bi bi-file-earmark-excel-fill me-1"></i> Download Full Excel (.xlsx)
+            </button>
+          </div>
+
+          <div class="table-responsive border rounded">
+            <table class="table table-sm table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th style="width: 55px;">#</th>
+                  <th>Recipient / Number</th>
+                  <th style="width: 120px;">Status</th>
+                  <th>Reason / Details</th>
+                  <th style="width: 175px;">Time</th>
+                </tr>
+              </thead>
+              <tbody id="reportTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-success btn-sm fw-semibold" onclick="downloadTaskReportExcel()">
+            <i class="bi bi-download me-1"></i> Download Excel (.xlsx)
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 

@@ -55,12 +55,27 @@ const clearAttachmentsBtn = document.getElementById('clearAttachmentsBtn');
 const msgAttachmentCountBadge = document.getElementById('msgAttachmentCountBadge');
 const sendAsDocumentCheckbox = document.getElementById('sendAsDocumentCheckbox');
 const taskStatusBadge = document.getElementById('taskStatusBadge');
+const taskReportCard = document.getElementById('taskReportCard');
+const reportCardTitle = document.getElementById('reportCardTitle');
+const reportCardSubtitle = document.getElementById('reportCardSubtitle');
+const reportSuccessPill = document.getElementById('reportSuccessPill');
+const reportFailedPill = document.getElementById('reportFailedPill');
+const downloadReportBtn = document.getElementById('downloadReportBtn');
+const viewReportBtn = document.getElementById('viewReportBtn');
+const modalReportTitle = document.getElementById('modalReportTitle');
+const modalReportMeta = document.getElementById('modalReportMeta');
+const filterCountAll = document.getElementById('filterCountAll');
+const filterCountSuccess = document.getElementById('filterCountSuccess');
+const filterCountFailed = document.getElementById('filterCountFailed');
+const reportTableBody = document.getElementById('reportTableBody');
 const sendBtn = document.getElementById('sendBtn');
 const stopSendBtn = document.getElementById('stopSendBtn');
 
 const selectedMsgGroups = new Map(); // id -> { id, name, participantsCount }
 let selectedAttachments = []; // Array of File objects
 let attachmentPreviewUrls = []; // Track object URLs for cleanup
+let latestTaskReport = null;
+let currentReportFilter = 'all';
 
 // Electron Auto-Updater notification handling
 if (window.electronAPI && window.electronAPI.onUpdateAvailable) {
@@ -233,15 +248,173 @@ socket.on('progress', (data) => {
   setTaskStatus('running');
 });
 
-socket.on('completed', () => {
+socket.on('task_report', (report) => {
+  if (report) applyTaskReport(report);
+});
+
+socket.on('completed', (report) => {
   isProcessing = false;
   startBtn.disabled = !isConnected;
   sendBtn.disabled = !isConnected;
   stopBtn.disabled = true;
   stopSendBtn.disabled = true;
   setTaskStatus('completed');
-  appendLog('Task completed!', 'success');
+  if (report) {
+    applyTaskReport(report);
+    appendLog(`Task completed! (${report.successCount} OK, ${report.failedCount} Failed) — Excel report ready to download.`, 'success');
+  } else {
+    appendLog('Task completed!', 'success');
+  }
 });
+
+function hideTaskReportCard() {
+  if (taskReportCard) taskReportCard.classList.add('d-none');
+}
+
+function applyTaskReport(report) {
+  latestTaskReport = report;
+  if (!report || !Array.isArray(report.results)) return;
+
+  if (reportCardTitle) reportCardTitle.textContent = report.taskLabel || 'Task Execution Report';
+  if (reportCardSubtitle) {
+    reportCardSubtitle.textContent = `Total: ${report.total} • Finished: ${report.finishedAt || ''}`;
+  }
+  if (reportSuccessPill) reportSuccessPill.textContent = `${report.successCount} OK`;
+  if (reportFailedPill) reportFailedPill.textContent = `${report.failedCount} Failed`;
+  if (taskReportCard) taskReportCard.classList.remove('d-none');
+}
+
+function openReportModal() {
+  if (!latestTaskReport) return;
+  currentReportFilter = 'all';
+
+  if (modalReportTitle) modalReportTitle.textContent = latestTaskReport.taskLabel || 'Task Execution Report';
+  if (modalReportMeta) {
+    modalReportMeta.textContent = `Started: ${latestTaskReport.startedAt} • Finished: ${latestTaskReport.finishedAt} • Total: ${latestTaskReport.total}`;
+  }
+  if (filterCountAll) filterCountAll.textContent = latestTaskReport.results.length;
+  if (filterCountSuccess) filterCountSuccess.textContent = latestTaskReport.successCount;
+  if (filterCountFailed) filterCountFailed.textContent = latestTaskReport.failedCount;
+
+  setReportFilter('all');
+
+  const modalEl = document.getElementById('taskReportModal');
+  if (modalEl && window.bootstrap) {
+    const modal = window.bootstrap.Modal.getOrCreateInstance(modalEl);
+    modal.show();
+  }
+}
+
+function setReportFilter(filter) {
+  currentReportFilter = filter;
+  const tabs = document.querySelectorAll('#reportFilterTabs .nav-link');
+  tabs.forEach((btn) => {
+    if (btn.getAttribute('data-filter') === filter) btn.classList.add('active');
+    else btn.classList.remove('active');
+  });
+  renderReportTable();
+}
+
+function renderReportTable() {
+  if (!reportTableBody || !latestTaskReport) return;
+
+  const rows = latestTaskReport.results.filter((r) => {
+    if (currentReportFilter === 'all') return true;
+    return r.status === currentReportFilter;
+  });
+
+  if (!rows.length) {
+    reportTableBody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4 small">No matching records in this category.</td></tr>';
+    return;
+  }
+
+  let html = '';
+  rows.forEach((r) => {
+    const isSuccess = r.status === 'Success';
+    const badgeHtml = isSuccess
+      ? '<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-check-circle-fill me-1"></i>Success</span>'
+      : '<span class="badge bg-danger-subtle text-danger border border-danger-subtle"><i class="bi bi-x-circle-fill me-1"></i>Failed</span>';
+    html += `
+      <tr>
+        <td class="text-muted small">${r.index}</td>
+        <td class="fw-semibold small text-dark">${escapeHtml(r.recipient)}</td>
+        <td>${badgeHtml}</td>
+        <td class="small ${isSuccess ? 'text-success' : 'text-danger'}">${escapeHtml(r.reason || '')}</td>
+        <td class="text-muted" style="font-size: 0.75rem;">${escapeHtml(r.timestamp || '')}</td>
+      </tr>
+    `;
+  });
+  reportTableBody.innerHTML = html;
+}
+
+function downloadTaskReportExcel() {
+  if (!latestTaskReport || !Array.isArray(latestTaskReport.results) || !latestTaskReport.results.length) {
+    return alert('No completed task report is available to download yet.');
+  }
+  if (typeof XLSX === 'undefined') {
+    return alert('Excel export library failed to load. Please reload the app.');
+  }
+
+  const r = latestTaskReport;
+  const mapRow = (item) => {
+    const row = {
+      '#': item.index,
+      'Recipient / Phone': item.recipient,
+      'Type': item.type || 'Phone Number',
+      'Status': item.status === 'Success' ? 'Successful' : 'Unsuccessful',
+      'Reason / Details': item.reason || ''
+    };
+    if (r.taskType === 'add_members') {
+      row['Target Group'] = item.targetGroup || r.targetSummary || '';
+    } else if (item.attachments && item.attachments !== 'None') {
+      row['Attachments'] = item.attachments;
+    }
+    row['Timestamp'] = item.timestamp || '';
+    return row;
+  };
+
+  const allRows = r.results.map(mapRow);
+  const successRows = r.results.filter((x) => x.status === 'Success').map(mapRow);
+  const failedRows = r.results.filter((x) => x.status !== 'Success').map(mapRow);
+
+  const summaryRows = [
+    { Field: 'Task', Value: r.taskLabel || r.taskType },
+    { Field: 'Target', Value: r.targetSummary || '' },
+    { Field: 'Started At', Value: r.startedAt || '' },
+    { Field: 'Finished At', Value: r.finishedAt || '' },
+    { Field: 'Stopped Early', Value: r.stoppedEarly ? 'Yes' : 'No' },
+    { Field: 'Total Items', Value: r.total },
+    { Field: 'Successful Count', Value: r.successCount },
+    { Field: 'Unsuccessful Count', Value: r.failedCount }
+  ];
+  if (r.attachments) {
+    summaryRows.push({ Field: 'Attachments', Value: r.attachments });
+  }
+
+  const wb = XLSX.utils.book_new();
+
+  const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
+  summarySheet['!cols'] = [{ wch: 22 }, { wch: 48 }];
+  XLSX.utils.book_append_sheet(wb, summarySheet, 'Summary');
+
+  const appendResultSheet = (rows, sheetName, emptyMessage) => {
+    const ws = rows.length
+      ? XLSX.utils.json_to_sheet(rows)
+      : XLSX.utils.json_to_sheet([{ Info: emptyMessage }]);
+    ws['!cols'] = [{ wch: 6 }, { wch: 26 }, { wch: 15 }, { wch: 16 }, { wch: 48 }, { wch: 28 }, { wch: 24 }];
+    XLSX.utils.book_append_sheet(wb, ws, sheetName);
+  };
+
+  appendResultSheet(successRows, 'Successful', 'No successful entries in this run.');
+  appendResultSheet(failedRows, 'Unsuccessful', 'No failed or error entries in this run!');
+  appendResultSheet(allRows, 'All Results', 'No records found.');
+
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
+  const prefix = r.taskType === 'add_members' ? 'WhatsApp_Group_Add_Report' : 'WhatsApp_Bulk_Message_Report';
+  XLSX.writeFile(wb, `${prefix}_${stamp}.xlsx`);
+}
 
 function disableActions(disable) {
   if (groupComboboxInput) groupComboboxInput.disabled = disable;
@@ -607,6 +780,7 @@ async function startBulkAdd() {
   startBtn.disabled = true;
   stopBtn.disabled = false;
   setTaskStatus('running');
+  hideTaskReportCard();
 
   appendLog(`Queued ${numbers.length} numbers to add with ${delaySeconds}s delay.`, 'info');
 
@@ -999,6 +1173,7 @@ async function startBulkSend() {
   sendBtn.disabled = true;
   stopSendBtn.disabled = false;
   setTaskStatus('running');
+  hideTaskReportCard();
 
   const attachLabel = selectedAttachments.length ? ` with ${selectedAttachments.length} attachment(s)` : '';
   appendLog(`Sending bulk message${attachLabel} to ${targets.length} ${targetType} with ${delaySeconds}s delay...`, 'info');
