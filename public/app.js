@@ -99,13 +99,28 @@ function clearLogs() {
   logBox.innerHTML = '';
 }
 
+async function safeJson(res) {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    if (text && text.trim().startsWith('<')) {
+      throw new Error(`Backend server needs restart (HTTP ${res.status} HTML response). Close and reopen the app cleanly.`);
+    }
+    throw new Error(`Invalid server response (HTTP ${res.status}): ${text.slice(0, 120)}`);
+  }
+}
+
 // Socket Events
 socket.on('connect', async () => {
   appendLog('Connected to backend server.', 'info');
   // Check initial WhatsApp connection status
   try {
     const res = await fetch('/api/status');
-    const data = await res.json();
+    const data = await safeJson(res);
+    if (!data.supportsAttachments) {
+      appendLog('Notice: Backend server is outdated and needs restart to enable file attachments. Please close and reopen the app.', 'warning');
+    }
     if (data.connected) {
       setConnectedState();
     } else if (data.hasQr && data.qr) {
@@ -242,7 +257,7 @@ async function fetchGroups() {
   appendLog('Fetching WhatsApp groups...', 'info');
   try {
     const res = await fetch('/api/groups');
-    const data = await res.json();
+    const data = await safeJson(res);
     if (data.success) {
       allGroups = data.groups;
       // Retain existing selection if still present in updated group list
@@ -601,7 +616,7 @@ async function startBulkAdd() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ groupId, numbers, delaySeconds })
     });
-    const result = await res.json();
+    const result = await safeJson(res);
     if (!result.success) {
       appendLog(`Failed to start: ${result.error}`, 'error');
       isProcessing = false;
@@ -1003,7 +1018,7 @@ async function startBulkSend() {
       method: 'POST',
       body: formData
     });
-    const result = await res.json();
+    const result = await safeJson(res);
     if (!result.success) {
       appendLog(`Failed to start: ${result.error}`, 'error');
       isProcessing = false;
@@ -1045,7 +1060,7 @@ async function logoutSession() {
     if (headerLogoutBtn) headerLogoutBtn.disabled = true;
     try {
       const res = await fetch('/api/logout', { method: 'POST' });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (data.success) {
         appendLog('Logged out. Ready for new QR scan.', 'info');
         setWaitingState();

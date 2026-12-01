@@ -563,7 +563,22 @@ app.get('/api/status', (req, res) => {
   res.json({
     connected: isClientReady,
     hasQr: !!latestQrDataUrl,
-    qr: latestQrDataUrl
+    qr: latestQrDataUrl,
+    supportsAttachments: true
+  });
+});
+
+// Ensure /api/* routes always return JSON even on 404 or unexpected errors
+app.use('/api', (req, res) => {
+  res.status(404).json({ success: false, error: `API endpoint not found: ${req.method} ${req.originalUrl}` });
+});
+
+app.use((err, req, res, next) => {
+  console.error('Unhandled API error:', err);
+  if (res.headersSent) return next(err);
+  res.status(err.status || 500).json({
+    success: false,
+    error: err.message || 'Internal server error'
   });
 });
 
