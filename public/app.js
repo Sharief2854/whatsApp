@@ -50,10 +50,16 @@ const selectedGroupsCountBadge = document.getElementById('selectedGroupsCountBad
 const availableGroupsCountText = document.getElementById('availableGroupsCountText');
 const clearAllSelectedGroupsBtn = document.getElementById('clearAllSelectedGroupsBtn');
 const messageBody = document.getElementById('messageBody');
+const msgAttachmentDropzone = document.getElementById('msgAttachmentDropzone');
+const msgAttachmentInput = document.getElementById('msgAttachmentInput');
+const msgAttachmentList = document.getElementById('msgAttachmentList');
+const clearAttachmentsBtn = document.getElementById('clearAttachmentsBtn');
 const sendBtn = document.getElementById('sendBtn');
 const stopSendBtn = document.getElementById('stopSendBtn');
 
 const selectedMsgGroups = new Map(); // id -> { id, name, participantsCount }
+let selectedAttachments = []; // Array of File objects
+let attachmentPreviewUrls = []; // Track object URLs for cleanup
 
 // Electron Auto-Updater notification handling
 if (window.electronAPI && window.electronAPI.onUpdateAvailable) {
@@ -773,9 +779,148 @@ function selectAllMsgGroups(check) {
   renderSelectedMsgGroups();
 }
 
+// --- ATTACHMENT HANDLING (Tab 2) ---
+function formatFileSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function getFileIconInfo(file) {
+  const type = (file.type || '').toLowerCase();
+  const name = (file.name || '').toLowerCase();
+  if (type === 'application/pdf' || name.endsWith('.pdf')) {
+    return { icon: 'bi-file-earmark-pdf-fill', colorClass: 'text-danger' };
+  }
+  if (type.startsWith('video/') || /\.(mp4|mov|avi|mkv|webm)$/.test(name)) {
+    return { icon: 'bi-film', colorClass: 'text-primary' };
+  }
+  if (type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac)$/.test(name)) {
+    return { icon: 'bi-music-note-beamed', colorClass: 'text-info' };
+  }
+  if (/\.(xlsx|xls|csv)$/.test(name)) {
+    return { icon: 'bi-file-earmark-spreadsheet-fill', colorClass: 'text-success' };
+  }
+  if (/\.(doc|docx)$/.test(name)) {
+    return { icon: 'bi-file-earmark-word-fill', colorClass: 'text-primary' };
+  }
+  if (/\.(zip|rar|7z)$/.test(name)) {
+    return { icon: 'bi-file-earmark-zip-fill', colorClass: 'text-warning' };
+  }
+  return { icon: 'bi-file-earmark-fill', colorClass: 'text-secondary' };
+}
+
+function addAttachmentFiles(fileList) {
+  const maxFiles = 10;
+  const maxSizeBytes = 64 * 1024 * 1024; // 64 MB
+
+  for (const file of Array.from(fileList)) {
+    if (selectedAttachments.length >= maxFiles) {
+      alert(`Maximum ${maxFiles} files can be attached at once.`);
+      break;
+    }
+    if (file.size > maxSizeBytes) {
+      alert(`"${file.name}" exceeds the 64 MB file size limit and was skipped.`);
+      continue;
+    }
+    const alreadyExists = selectedAttachments.some(
+      (f) => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified
+    );
+    if (!alreadyExists) {
+      selectedAttachments.push(file);
+    }
+  }
+  renderAttachmentList();
+}
+
+function removeAttachment(index) {
+  selectedAttachments.splice(index, 1);
+  renderAttachmentList();
+}
+
+function clearAttachments() {
+  selectedAttachments = [];
+  if (msgAttachmentInput) msgAttachmentInput.value = '';
+  renderAttachmentList();
+}
+
+function renderAttachmentList() {
+  if (!msgAttachmentList) return;
+
+  attachmentPreviewUrls.forEach((url) => URL.revokeObjectURL(url));
+  attachmentPreviewUrls = [];
+  msgAttachmentList.innerHTML = '';
+
+  if (clearAttachmentsBtn) {
+    if (selectedAttachments.length > 0) clearAttachmentsBtn.classList.remove('d-none');
+    else clearAttachmentsBtn.classList.add('d-none');
+  }
+
+  selectedAttachments.forEach((file, idx) => {
+    const item = document.createElement('div');
+    item.className = 'attachment-item';
+
+    let previewHtml = '';
+    if ((file.type || '').startsWith('image/')) {
+      const objUrl = URL.createObjectURL(file);
+      attachmentPreviewUrls.push(objUrl);
+      previewHtml = `<img src="${objUrl}" alt="${escapeHtml(file.name)}" class="attachment-thumb">`;
+    } else {
+      const { icon, colorClass } = getFileIconInfo(file);
+      previewHtml = `<div class="attachment-icon-box"><i class="bi ${icon} ${colorClass}"></i></div>`;
+    }
+
+    item.innerHTML = `
+      <div class="d-flex align-items-center gap-2 min-w-0" style="overflow: hidden; flex: 1;">
+        ${previewHtml}
+        <div class="min-w-0" style="overflow: hidden;">
+          <div class="small fw-semibold text-dark text-truncate" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</div>
+          <small class="text-muted" style="font-size: 0.72rem;">${formatFileSize(file.size)}</small>
+        </div>
+      </div>
+      <button type="button" class="bulk-remove-btn" title="Remove file" onclick="removeAttachment(${idx})">
+        <i class="bi bi-x-lg" style="font-size: 0.9rem;"></i>
+      </button>
+    `;
+    msgAttachmentList.appendChild(item);
+  });
+}
+
+if (msgAttachmentDropzone && msgAttachmentInput) {
+  msgAttachmentDropzone.addEventListener('click', () => {
+    msgAttachmentInput.click();
+  });
+
+  msgAttachmentInput.addEventListener('change', (e) => {
+    if (e.target.files && e.target.files.length) {
+      addAttachmentFiles(e.target.files);
+      msgAttachmentInput.value = '';
+    }
+  });
+
+  msgAttachmentDropzone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    msgAttachmentDropzone.classList.add('dragover');
+  });
+
+  msgAttachmentDropzone.addEventListener('dragleave', () => {
+    msgAttachmentDropzone.classList.remove('dragover');
+  });
+
+  msgAttachmentDropzone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    msgAttachmentDropzone.classList.remove('dragover');
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+      addAttachmentFiles(e.dataTransfer.files);
+    }
+  });
+}
+
 async function startBulkSend() {
   const message = messageBody.value.trim();
-  if (!message) return alert('Please enter message content.');
+  if (!message && selectedAttachments.length === 0) {
+    return alert('Please enter a message or attach at least one file.');
+  }
 
   let targets = [];
   const targetType = targetRadioGroups.checked ? 'groups' : 'numbers';
@@ -798,13 +943,22 @@ async function startBulkSend() {
   sendBtn.disabled = true;
   stopSendBtn.disabled = false;
 
-  appendLog(`Sending bulk message to ${targets.length} ${targetType} with ${delaySeconds}s delay...`, 'info');
+  const attachLabel = selectedAttachments.length ? ` with ${selectedAttachments.length} attachment(s)` : '';
+  appendLog(`Sending bulk message${attachLabel} to ${targets.length} ${targetType} with ${delaySeconds}s delay...`, 'info');
 
   try {
+    const formData = new FormData();
+    formData.append('targetType', targetType);
+    formData.append('targets', JSON.stringify(targets));
+    formData.append('message', message);
+    formData.append('delaySeconds', delaySeconds);
+    selectedAttachments.forEach((file) => {
+      formData.append('attachments', file);
+    });
+
     const res = await fetch('/api/send-bulk', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ targetType, targets, message, delaySeconds })
+      body: formData
     });
     const result = await res.json();
     if (!result.success) {

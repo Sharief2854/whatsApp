@@ -1,13 +1,19 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const { Client, LocalAuth } = require('whatsapp-web.js');
+const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
 const qrcode = require('qrcode');
 const path = require('path');
+const multer = require('multer');
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 64 * 1024 * 1024 } // 64 MB max per file
+});
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
@@ -281,8 +287,28 @@ app.post('/api/stop-add', (req, res) => {
 let isMessagingActive = false;
 let shouldStopMessaging = false;
 
-app.post('/api/send-bulk', async (req, res) => {
-  const { targetType, targets, message, delaySeconds = 6 } = req.body;
+const handleBulkUpload = (req, res, next) => {
+  upload.array('attachments', 10)(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({ success: false, error: `File upload error: ${err.message}` });
+    }
+    next();
+  });
+};
+
+app.post('/api/send-bulk', handleBulkUpload, async (req, res) => {
+  const targetType = req.body.targetType;
+  let targets = req.body.targets;
+  if (typeof targets === 'string') {
+    try {
+      targets = JSON.parse(targets);
+    } catch (e) {
+      return res.status(400).json({ success: false, error: 'Invalid targets format' });
+    }
+  }
+  const message = (req.body.message || '').trim();
+  const delaySeconds = parseInt(req.body.delaySeconds, 10) || 6;
+  const files = req.files || [];
 
   if (isMessagingActive) {
     return res.status(400).json({ success: false, error: 'A messaging task is already running' });
@@ -290,9 +316,20 @@ app.post('/api/send-bulk', async (req, res) => {
   if (!targets || !targets.length) {
     return res.status(400).json({ success: false, error: 'No recipients provided' });
   }
-  if (!message || !message.trim()) {
-    return res.status(400).json({ success: false, error: 'Message cannot be empty' });
+  if (!message && files.length === 0) {
+    return res.status(400).json({ success: false, error: 'Please provide a message or attach at least one file' });
   }
+
+  // Pre-build MessageMedia objects once before iterating recipients
+  const mediaItems = files.map((file) => {
+    const mimetype = file.mimetype || 'application/octet-stream';
+    const base64Data = file.buffer.toString('base64');
+    return {
+      media: new MessageMedia(mimetype, base64Data, file.originalname, file.size),
+      filename: file.originalname,
+      mimetype
+    };
+  });
 
   isMessagingActive = true;
   shouldStopMessaging = false;
@@ -303,7 +340,8 @@ app.post('/api/send-bulk', async (req, res) => {
       const total = targets.length;
       let sentCount = 0;
       io.emit('progress', { current: 0, total });
-      io.emit('log', { message: `Started sending messages to ${total} ${targetType === 'groups' ? 'groups' : 'numbers'}...`, type: 'info' });
+      const attachNote = mediaItems.length ? ` with ${mediaItems.length} attachment(s)` : '';
+      io.emit('log', { message: `Started sending messages${attachNote} to ${total} ${targetType === 'groups' ? 'groups' : 'numbers'}...`, type: 'info' });
 
       for (let i = 0; i < total; i++) {
         if (shouldStopMessaging) {
@@ -326,7 +364,28 @@ app.post('/api/send-bulk', async (req, res) => {
 
         try {
           io.emit('log', { message: `Sending to ${displayName}...`, type: 'info' });
-          await client.sendMessage(chatId, message);
+          if (mediaItems.length === 0) {
+            await client.sendMessage(chatId, message);
+          } else {
+            let textSentSeparately = false;
+            for (let mIdx = 0; mIdx < mediaItems.length; mIdx++) {
+              const item = mediaItems[mIdx];
+              const isAudio = item.mimetype.startsWith('audio/');
+              const sendOpts = {};
+              if (mIdx === 0 && message && !isAudio) {
+                sendOpts.caption = message;
+              }
+              await client.sendMessage(chatId, item.media, sendOpts);
+              if (mIdx === 0 && message && isAudio && !textSentSeparately) {
+                await new Promise((r) => setTimeout(r, 400));
+                await client.sendMessage(chatId, message);
+                textSentSeparately = true;
+              }
+              if (mIdx + 1 < mediaItems.length) {
+                await new Promise((r) => setTimeout(r, 500));
+              }
+            }
+          }
           io.emit('log', { message: `Message delivered to ${displayName}`, type: 'success' });
           sentCount++;
         } catch (sendErr) {
