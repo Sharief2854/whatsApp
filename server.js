@@ -191,9 +191,13 @@ app.get('/api/groups', async (req, res) => {
         if (!collections || !collections.Chat) return null;
         const models = collections.Chat.getModelsArray();
         return models
-          .filter((c) => c && (c.isGroup || (c.id && c.id._serialized && c.id._serialized.endsWith('@g.us'))))
+          .filter((c) => {
+            if (!c) return false;
+            const cid = c.id ? (c.id._serialized || c.id.$1) : '';
+            return c.isGroup || (cid && cid.endsWith('@g.us'));
+          })
           .map((c) => ({
-            id: c.id ? c.id._serialized : '',
+            id: c.id ? (c.id._serialized || c.id.$1 || '') : '',
             name: c.formattedTitle || c.name || (c.contact ? c.contact.name : 'Unnamed Group'),
             participantsCount: c.groupMetadata && c.groupMetadata.participants ? c.groupMetadata.participants.length : 0
           }))
@@ -442,8 +446,12 @@ app.post('/api/send-bulk', handleBulkUpload, async (req, res) => {
               if (!wid) {
                 throw new Error('Number is not registered on WhatsApp');
               }
-              if (wid._serialized) {
-                chatId = wid._serialized;
+              const resolvedChatId =
+                wid._serialized ||
+                wid.$1 ||
+                (wid.user && wid.server ? `${wid.user}@${wid.server}` : '');
+              if (resolvedChatId) {
+                chatId = resolvedChatId;
               }
             } catch (widErr) {
               if (widErr.message === 'Number is not registered on WhatsApp') {
