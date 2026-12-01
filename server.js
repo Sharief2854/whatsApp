@@ -15,6 +15,66 @@ const upload = multer({
   limits: { fileSize: 64 * 1024 * 1024 } // 64 MB max per file
 });
 
+const MIME_BY_EXT = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon',
+  '.tif': 'image/tiff',
+  '.tiff': 'image/tiff',
+  '.pdf': 'application/pdf',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.3gp': 'video/3gpp',
+  '.avi': 'video/x-msvideo',
+  '.mkv': 'video/x-matroska',
+  '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.ppt': 'application/vnd.ms-powerpoint',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.csv': 'text/csv',
+  '.txt': 'text/plain',
+  '.json': 'application/json',
+  '.zip': 'application/zip',
+  '.rar': 'application/vnd.rar',
+  '.7z': 'application/x-7z-compressed',
+  '.apk': 'application/vnd.android.package-archive'
+};
+
+function resolveMimeType(filename, rawMime) {
+  const cleanMime = (rawMime || '').split(';')[0].trim().toLowerCase();
+  if (cleanMime && cleanMime !== 'application/octet-stream') {
+    return cleanMime;
+  }
+  const ext = path.extname(filename || '').toLowerCase();
+  return MIME_BY_EXT[ext] || 'application/octet-stream';
+}
+
+const INLINE_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+const INLINE_VIDEO_MIMES = new Set(['video/mp4', 'video/3gpp', 'video/quicktime']);
+const INLINE_AUDIO_MIMES = new Set(['audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/mp4', 'audio/aac']);
+const MAX_INLINE_MEDIA_BYTES = 16 * 1024 * 1024; // WhatsApp inline media cap (~16MB); larger or other files must be sent as documents
+
+function shouldSendAsDocument(mimetype, sizeBytes, forceAsDocument) {
+  if (forceAsDocument) return true;
+  if (INLINE_IMAGE_MIMES.has(mimetype) && sizeBytes <= MAX_INLINE_MEDIA_BYTES) return false;
+  if (INLINE_VIDEO_MIMES.has(mimetype) && sizeBytes <= MAX_INLINE_MEDIA_BYTES) return false;
+  if (INLINE_AUDIO_MIMES.has(mimetype) && sizeBytes <= MAX_INLINE_MEDIA_BYTES) return false;
+  return true;
+}
+
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -157,6 +217,9 @@ app.get('/api/groups', async (req, res) => {
 app.post('/api/start-add', async (req, res) => {
   const { groupId, numbers, delaySeconds = 8, batchSize = 1 } = req.body;
 
+  if (!client || !isClientReady) {
+    return res.status(400).json({ success: false, error: 'WhatsApp client is not connected yet' });
+  }
   if (isAddingActive) {
     return res.status(400).json({ success: false, error: 'An addition task is already running' });
   }
@@ -297,6 +360,10 @@ const handleBulkUpload = (req, res, next) => {
 };
 
 app.post('/api/send-bulk', handleBulkUpload, async (req, res) => {
+  if (!client || !isClientReady) {
+    return res.status(400).json({ success: false, error: 'WhatsApp client is not connected yet' });
+  }
+
   const targetType = req.body.targetType;
   let targets = req.body.targets;
   if (typeof targets === 'string') {
@@ -308,12 +375,13 @@ app.post('/api/send-bulk', handleBulkUpload, async (req, res) => {
   }
   const message = (req.body.message || '').trim();
   const delaySeconds = parseInt(req.body.delaySeconds, 10) || 6;
+  const forceAsDocument = req.body.sendAsDocument === 'true' || req.body.sendAsDocument === true;
   const files = req.files || [];
 
   if (isMessagingActive) {
     return res.status(400).json({ success: false, error: 'A messaging task is already running' });
   }
-  if (!targets || !targets.length) {
+  if (!Array.isArray(targets) || !targets.length) {
     return res.status(400).json({ success: false, error: 'No recipients provided' });
   }
   if (!message && files.length === 0) {
@@ -322,12 +390,14 @@ app.post('/api/send-bulk', handleBulkUpload, async (req, res) => {
 
   // Pre-build MessageMedia objects once before iterating recipients
   const mediaItems = files.map((file) => {
-    const mimetype = file.mimetype || 'application/octet-stream';
+    const mimetype = resolveMimeType(file.originalname, file.mimetype);
+    const asDocument = shouldSendAsDocument(mimetype, file.size, forceAsDocument);
     const base64Data = file.buffer.toString('base64');
     return {
       media: new MessageMedia(mimetype, base64Data, file.originalname, file.size),
       filename: file.originalname,
-      mimetype
+      mimetype,
+      asDocument
     };
   });
 
@@ -340,8 +410,10 @@ app.post('/api/send-bulk', handleBulkUpload, async (req, res) => {
       const total = targets.length;
       let sentCount = 0;
       io.emit('progress', { current: 0, total });
-      const attachNote = mediaItems.length ? ` with ${mediaItems.length} attachment(s)` : '';
-      io.emit('log', { message: `Started sending messages${attachNote} to ${total} ${targetType === 'groups' ? 'groups' : 'numbers'}...`, type: 'info' });
+      const attachSummary = mediaItems.length
+        ? ` with ${mediaItems.length} file(s): ${mediaItems.map((m) => m.filename).join(', ')}`
+        : '';
+      io.emit('log', { message: `Started sending messages${attachSummary} to ${total} ${targetType === 'groups' ? 'groups' : 'numbers'}...`, type: 'info' });
 
       for (let i = 0; i < total; i++) {
         if (shouldStopMessaging) {
@@ -357,28 +429,56 @@ app.post('/api/send-bulk', handleBulkUpload, async (req, res) => {
           chatId = target.id;
           displayName = target.name || target.id;
         } else {
-          const cleanNum = target.replace(/\D/g, '');
+          const cleanNum = String(target).replace(/\D/g, '');
           chatId = `${cleanNum}@c.us`;
           displayName = `+${cleanNum}`;
         }
 
         try {
+          // Verify individual phone number exists on WhatsApp & resolve canonical WID
+          if (targetType !== 'groups') {
+            try {
+              const wid = await client.getNumberId(chatId);
+              if (!wid) {
+                throw new Error('Number is not registered on WhatsApp');
+              }
+              if (wid._serialized) {
+                chatId = wid._serialized;
+              }
+            } catch (widErr) {
+              if (widErr.message === 'Number is not registered on WhatsApp') {
+                throw widErr;
+              }
+              // Proceed with constructed chatId if lookup itself errored transiently
+            }
+          }
+
           io.emit('log', { message: `Sending to ${displayName}...`, type: 'info' });
           if (mediaItems.length === 0) {
-            await client.sendMessage(chatId, message);
+            const sent = await client.sendMessage(chatId, message, { sendSeen: false });
+            if (!sent) throw new Error('Chat could not be opened on WhatsApp');
           } else {
             let textSentSeparately = false;
             for (let mIdx = 0; mIdx < mediaItems.length; mIdx++) {
               const item = mediaItems[mIdx];
-              const isAudio = item.mimetype.startsWith('audio/');
-              const sendOpts = {};
-              if (mIdx === 0 && message && !isAudio) {
+              const isInlineAudio = item.mimetype.startsWith('audio/') && !item.asDocument;
+              const sendOpts = {
+                sendSeen: false,
+                sendMediaAsDocument: item.asDocument
+              };
+              if (mIdx === 0 && message && !isInlineAudio) {
                 sendOpts.caption = message;
               }
-              await client.sendMessage(chatId, item.media, sendOpts);
-              if (mIdx === 0 && message && isAudio && !textSentSeparately) {
+              io.emit('log', {
+                message: `  → Uploading ${item.filename}${item.asDocument ? ' (Document)' : ''} to ${displayName}...`,
+                type: 'info'
+              });
+              const sentMedia = await client.sendMessage(chatId, item.media, sendOpts);
+              if (!sentMedia) throw new Error(`Failed to send attachment "${item.filename}"`);
+
+              if (mIdx === 0 && message && isInlineAudio && !textSentSeparately) {
                 await new Promise((r) => setTimeout(r, 400));
-                await client.sendMessage(chatId, message);
+                await client.sendMessage(chatId, message, { sendSeen: false });
                 textSentSeparately = true;
               }
               if (mIdx + 1 < mediaItems.length) {
@@ -389,7 +489,7 @@ app.post('/api/send-bulk', handleBulkUpload, async (req, res) => {
           io.emit('log', { message: `Message delivered to ${displayName}`, type: 'success' });
           sentCount++;
         } catch (sendErr) {
-          io.emit('log', { message: `Failed for ${displayName}: ${sendErr.message}`, type: 'error' });
+          io.emit('log', { message: `Failed for ${displayName}: ${sendErr.message || String(sendErr)}`, type: 'error' });
         }
 
         io.emit('progress', { current: i + 1, total });
@@ -404,7 +504,7 @@ app.post('/api/send-bulk', handleBulkUpload, async (req, res) => {
       io.emit('log', { message: `Bulk message run finished. (${sentCount}/${total} sent successfully)`, type: 'success' });
     } catch (err) {
       console.error('Fatal messaging error:', err);
-      io.emit('log', { message: `Fatal messaging error: ${err.message}`, type: 'error' });
+      io.emit('log', { message: `Fatal messaging error: ${err.message || String(err)}`, type: 'error' });
     } finally {
       isMessagingActive = false;
       shouldStopMessaging = false;

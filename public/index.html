@@ -21,34 +21,47 @@
     .header-bar {
       background: var(--wa-teal);
       color: white;
-      padding: 14px 28px;
+      padding: 12px 20px;
       box-shadow: 0 2px 4px rgba(0,0,0,0.08);
     }
     .main-container {
-      max-width: 1020px;
-      margin: 0 auto;
+      width: 100%;
+      max-width: none;
+      margin: 0;
+    }
+    .logs-sidebar {
+      position: sticky;
+      top: 14px;
+    }
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      display: inline-block;
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
     }
     .card {
       border: 1px solid #e2e8f0;
-      border-radius: 14px;
+      border-radius: 12px;
       box-shadow: 0 2px 8px rgba(0,0,0,0.04);
       background: #ffffff;
     }
     .feature-nav {
       background: #e2e8f0;
-      border-radius: 12px;
-      padding: 5px;
+      border-radius: 10px;
+      padding: 4px;
       display: inline-flex;
       width: 100%;
     }
     .feature-nav .nav-link {
       flex: 1;
       text-align: center;
-      font-size: 0.95rem;
+      font-size: 0.92rem;
       font-weight: 600;
       color: #475569;
-      padding: 10px 18px;
-      border-radius: 9px;
+      padding: 9px 14px;
+      border-radius: 8px;
       border: none;
       transition: all 0.2s ease;
     }
@@ -61,15 +74,15 @@
       color: #0f172a;
     }
     .step-number {
-      width: 28px;
-      height: 28px;
+      width: 26px;
+      height: 26px;
       border-radius: 50%;
       background: var(--wa-teal);
       color: white;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       font-weight: bold;
       flex-shrink: 0;
     }
@@ -77,10 +90,10 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     .step-title {
-      font-size: 1rem;
+      font-size: 0.96rem;
       font-weight: 700;
       margin: 0;
       color: #0f172a;
@@ -89,18 +102,29 @@
       background: #f8fafc;
       border: 1px solid #edf2f7;
       border-radius: 10px;
-      padding: 16px;
-      margin-bottom: 18px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
     }
     .log-box {
       background: #0f172a;
       color: #38bdf8;
       font-family: 'Consolas', 'Courier New', Courier, monospace;
-      font-size: 0.82rem;
-      height: 220px;
+      font-size: 0.8rem;
+      line-height: 1.45;
+      height: calc(100vh - 285px);
+      min-height: 360px;
       overflow-y: auto;
       border-radius: 8px;
       padding: 12px;
+    }
+    @media (max-width: 991.98px) {
+      .logs-sidebar {
+        position: static;
+      }
+      .log-box {
+        height: 300px;
+        min-height: 260px;
+      }
     }
     .log-item {
       margin-bottom: 4px;
@@ -464,33 +488,37 @@
   <!-- ========================================== -->
   <!-- 2. DASHBOARD PAGE (Visible when logged in) -->
   <!-- ========================================== -->
-  <div id="dashboardView" class="container py-4 d-none">
+  <div id="dashboardView" class="container-fluid px-2 px-md-3 py-3 d-none">
     <div class="main-container">
+      <div class="row g-3 align-items-start">
 
-      <!-- Top Feature Switcher Tabs -->
-      <div class="card p-2 mb-4">
-        <ul class="nav feature-nav" id="mainTab" role="tablist">
-          <li class="nav-item flex-grow-1" role="presentation">
-            <button class="nav-link active" id="tab-add" data-bs-toggle="tab" data-bs-target="#pane-add" type="button" role="tab">
-              <i class="bi bi-person-plus-fill me-2 fs-5"></i> Add Members to Group
-            </button>
-          </li>
-          <li class="nav-item flex-grow-1" role="presentation">
-            <button class="nav-link" id="tab-msg" data-bs-toggle="tab" data-bs-target="#pane-msg" type="button" role="tab">
-              <i class="bi bi-chat-dots-fill me-2 fs-5"></i> Bulk Send Messages
-            </button>
-          </li>
-        </ul>
-      </div>
+        <!-- LEFT SIDE: Operations Panel -->
+        <div class="col-12 col-lg-7 col-xl-8">
 
-      <!-- Tab Content Area -->
-      <div class="tab-content" id="mainTabContent">
-        
-        <!-- ========================================== -->
-        <!-- TAB 1: ADD MEMBERS TO GROUP (All in one flow) -->
-        <!-- ========================================== -->
-        <div class="tab-pane fade show active" id="pane-add" role="tabpanel">
-          <div class="card p-4 p-md-4 mb-4">
+          <!-- Top Feature Switcher Tabs -->
+          <div class="card p-2 mb-3">
+            <ul class="nav feature-nav" id="mainTab" role="tablist">
+              <li class="nav-item flex-grow-1" role="presentation">
+                <button class="nav-link active" id="tab-add" data-bs-toggle="tab" data-bs-target="#pane-add" type="button" role="tab">
+                  <i class="bi bi-person-plus-fill me-2 fs-5"></i> Add Members to Group
+                </button>
+              </li>
+              <li class="nav-item flex-grow-1" role="presentation">
+                <button class="nav-link" id="tab-msg" data-bs-toggle="tab" data-bs-target="#pane-msg" type="button" role="tab">
+                  <i class="bi bi-chat-dots-fill me-2 fs-5"></i> Bulk Send Messages
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <!-- Tab Content Area -->
+          <div class="tab-content" id="mainTabContent">
+            
+            <!-- ========================================== -->
+            <!-- TAB 1: ADD MEMBERS TO GROUP (All in one flow) -->
+            <!-- ========================================== -->
+            <div class="tab-pane fade show active" id="pane-add" role="tabpanel">
+              <div class="card p-3 p-md-4 mb-3">
             
             <div class="d-flex justify-content-between align-items-center mb-3">
               <div>
@@ -656,7 +684,7 @@
         <!-- TAB 2: BULK SEND MESSAGES -->
         <!-- ========================================== -->
         <div class="tab-pane fade" id="pane-msg" role="tabpanel">
-          <div class="card p-4 p-md-4 mb-4">
+          <div class="card p-3 p-md-4 mb-3">
             
             <div class="d-flex justify-content-between align-items-center mb-3">
               <div>
@@ -803,6 +831,7 @@
                 <div class="d-flex align-items-center gap-2">
                   <span class="step-number">3</span>
                   <h6 class="step-title">Message Body &amp; Attachments</h6>
+                  <span id="msgAttachmentCountBadge" class="badge bg-success-subtle text-success border border-success-subtle d-none" style="font-size: 0.72rem;">0 files</span>
                 </div>
                 <button type="button" id="clearAttachmentsBtn" class="btn btn-outline-danger btn-sm py-0 px-2 d-none" style="font-size: 0.78rem;" onclick="clearAttachments()">
                   <i class="bi bi-trash me-1"></i> Clear Files
@@ -810,11 +839,20 @@
               </div>
               <textarea id="messageBody" class="form-control mb-3" rows="4" placeholder="Type your message text or media caption here (optional if attaching files)..."></textarea>
 
-              <label class="form-label small fw-semibold text-dark mb-1">
-                <i class="bi bi-paperclip me-1 text-success"></i> Attach Files (Images, Videos, PDFs, Documents, Audio, or any file)
-              </label>
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <label class="form-label small fw-semibold text-dark m-0">
+                  <i class="bi bi-paperclip me-1 text-success"></i> Attach Files (Images, Videos, PDFs, Documents, Audio, or any file)
+                </label>
+                <div class="form-check form-switch m-0">
+                  <input class="form-check-input" type="checkbox" role="switch" id="sendAsDocumentCheckbox">
+                  <label class="form-check-label small text-muted" for="sendAsDocumentCheckbox" style="font-size: 0.76rem;" title="Keeps original resolution for photos/videos without compression">
+                    Send media as Document (HD / original)
+                  </label>
+                </div>
+              </div>
+
               <div id="msgAttachmentDropzone" class="attachment-dropzone">
-                <input type="file" id="msgAttachmentInput" class="d-none" multiple>
+                <input type="file" id="msgAttachmentInput" class="d-none" multiple accept="*/*">
                 <i class="bi bi-cloud-arrow-up fs-3 text-success d-block mb-1"></i>
                 <div class="fw-semibold small text-dark">Click to browse or drag &amp; drop files here</div>
                 <small class="text-muted" style="font-size: 0.75rem;">Supports Images, PDF, Video, Audio, ZIP, Docs (up to 10 files, 64 MB each)</small>
@@ -826,7 +864,7 @@
             <div class="step-box mb-4">
               <div class="step-header">
                 <span class="step-number">4</span>
-                <h6 class="step-title">Pacing & Dispatch</h6>
+                <h6 class="step-title">Pacing &amp; Dispatch</h6>
               </div>
 
               <div class="row g-3">
@@ -857,26 +895,42 @@
         </div>
 
       </div>
+    </div> <!-- /END LEFT SIDE: Operations Panel -->
 
-      <!-- Real-time Progress & Activity Console -->
-      <div class="card p-3 p-md-4 mb-4">
-        
-        <!-- Progress Bar -->
-        <div class="mb-3">
-          <div class="d-flex justify-content-between align-items-center mb-1">
-            <span class="small fw-semibold text-dark"><i class="bi bi-activity me-1 text-primary"></i>Task Progress: <strong id="progressText">0 / 0</strong></span>
-            <span id="progressPercent" class="badge bg-primary">0%</span>
+    <!-- RIGHT SIDE: Progress & Live Activity Console -->
+    <div class="col-12 col-lg-5 col-xl-4">
+      <div class="logs-sidebar">
+
+        <!-- Task Progress Card -->
+        <div class="card p-3 mb-3">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="small fw-bold text-dark">
+              <i class="bi bi-activity me-1 text-primary"></i>Task Progress
+            </span>
+            <div class="d-flex align-items-center gap-2">
+              <span id="taskStatusBadge" class="badge bg-secondary-subtle text-secondary border border-secondary-subtle" style="font-size: 0.72rem;">Idle</span>
+              <span id="progressPercent" class="badge bg-primary">0%</span>
+            </div>
           </div>
-          <div class="progress" style="height: 10px; border-radius: 6px;">
+          <div class="progress mb-2" style="height: 10px; border-radius: 6px;">
             <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success" role="progressbar" style="width: 0%"></div>
+          </div>
+          <div class="d-flex justify-content-between align-items-center">
+            <small class="text-muted" style="font-size: 0.75rem;">Processed items</small>
+            <strong id="progressText" class="small text-dark">0 / 0</strong>
           </div>
         </div>
 
-        <!-- Live Activity Log -->
-        <div>
+        <!-- Live Activity Console Card -->
+        <div class="card p-3">
           <div class="d-flex justify-content-between align-items-center mb-2">
-            <h6 class="fw-bold m-0 text-dark small"><i class="bi bi-terminal me-1"></i>Live Activity Console</h6>
-            <button class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="clearLogs()" style="font-size: 0.75rem;">Clear Log</button>
+            <h6 class="fw-bold m-0 text-dark small d-flex align-items-center gap-2">
+              <span class="live-dot"></span>
+              <span><i class="bi bi-terminal me-1"></i>Live Activity Console</span>
+            </h6>
+            <button class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="clearLogs()" style="font-size: 0.75rem;">
+              <i class="bi bi-eraser me-1"></i>Clear
+            </button>
           </div>
           <div id="logBox" class="log-box">
             <div class="log-item text-muted">[System] Ready to start.</div>
@@ -884,14 +938,17 @@
         </div>
 
       </div>
+    </div> <!-- /END RIGHT SIDE: Logs -->
 
-      <!-- Hidden logout button placeholder for backward compatibility -->
-      <button id="logoutBtn" class="d-none" onclick="logoutSession()"></button>
+  </div> <!-- /END row -->
 
-      <!-- Footer -->
-      <div class="text-center text-muted small py-3">
-        <span>WhatsApp Automation Hub &bull; <strong>Developed by Sharief</strong></span>
-      </div>
+  <!-- Hidden logout button placeholder for backward compatibility -->
+  <button id="logoutBtn" class="d-none" onclick="logoutSession()"></button>
+
+  <!-- Footer -->
+  <div class="text-center text-muted small py-2 mt-2">
+    <span>WhatsApp Automation Hub &bull; <strong>Developed by Sharief</strong></span>
+  </div>
 
     </div>
   </div>

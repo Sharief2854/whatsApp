@@ -27,8 +27,6 @@ const groupClearBtn = document.getElementById('groupClearBtn');
 const groupToggleBtn = document.getElementById('groupToggleBtn');
 const groupChevronIcon = document.getElementById('groupChevronIcon');
 const groupCountText = document.getElementById('groupCountText');
-const groupSelectedBadge = document.getElementById('groupSelectedBadge');
-const groupSelectedName = document.getElementById('groupSelectedName');
 const refreshGroupsBtn = document.getElementById('refreshGroupsBtn');
 const startBtn = document.getElementById('startBtn');
 const stopBtn = document.getElementById('stopBtn');
@@ -54,6 +52,9 @@ const msgAttachmentDropzone = document.getElementById('msgAttachmentDropzone');
 const msgAttachmentInput = document.getElementById('msgAttachmentInput');
 const msgAttachmentList = document.getElementById('msgAttachmentList');
 const clearAttachmentsBtn = document.getElementById('clearAttachmentsBtn');
+const msgAttachmentCountBadge = document.getElementById('msgAttachmentCountBadge');
+const sendAsDocumentCheckbox = document.getElementById('sendAsDocumentCheckbox');
+const taskStatusBadge = document.getElementById('taskStatusBadge');
 const sendBtn = document.getElementById('sendBtn');
 const stopSendBtn = document.getElementById('stopSendBtn');
 
@@ -192,6 +193,20 @@ socket.on('log', (data) => {
   appendLog(data.message, data.type || 'info');
 });
 
+function setTaskStatus(status) {
+  if (!taskStatusBadge) return;
+  if (status === 'running') {
+    taskStatusBadge.className = 'badge bg-warning-subtle text-warning-emphasis border border-warning-subtle';
+    taskStatusBadge.textContent = 'Running';
+  } else if (status === 'completed') {
+    taskStatusBadge.className = 'badge bg-success-subtle text-success border border-success-subtle';
+    taskStatusBadge.textContent = 'Completed';
+  } else {
+    taskStatusBadge.className = 'badge bg-secondary-subtle text-secondary border border-secondary-subtle';
+    taskStatusBadge.textContent = 'Idle';
+  }
+}
+
 socket.on('progress', (data) => {
   const current = data.current;
   const total = data.total;
@@ -200,6 +215,7 @@ socket.on('progress', (data) => {
   progressText.textContent = `${current} / ${total}`;
   progressPercent.textContent = `${percent}%`;
   progressBar.style.width = `${percent}%`;
+  setTaskStatus('running');
 });
 
 socket.on('completed', () => {
@@ -208,6 +224,7 @@ socket.on('completed', () => {
   sendBtn.disabled = !isConnected;
   stopBtn.disabled = true;
   stopSendBtn.disabled = true;
+  setTaskStatus('completed');
   appendLog('Task completed!', 'success');
 });
 
@@ -278,15 +295,10 @@ function selectGroup(group) {
     groupSelect.value = group.id;
     groupComboboxInput.value = group.name;
     if (groupClearBtn) groupClearBtn.classList.remove('d-none');
-    if (groupSelectedBadge && groupSelectedName) {
-      groupSelectedName.textContent = `${group.name} (${group.participantsCount || 0} members)`;
-      groupSelectedBadge.classList.remove('d-none');
-    }
   } else {
     groupSelect.value = '';
     groupComboboxInput.value = '';
     if (groupClearBtn) groupClearBtn.classList.add('d-none');
-    if (groupSelectedBadge) groupSelectedBadge.classList.add('d-none');
   }
 
   // Update Tab 1 Right Display Card
@@ -432,7 +444,10 @@ if (groupComboboxInput) {
     if (selectedGroup && groupComboboxInput.value !== selectedGroup.name) {
       selectedGroup = null;
       groupSelect.value = '';
-      if (groupSelectedBadge) groupSelectedBadge.classList.add('d-none');
+      const infoEl = document.getElementById('tab1GroupSelectedInfo');
+      const emptyEl = document.getElementById('tab1NoGroupSelected');
+      if (infoEl) infoEl.classList.add('d-none');
+      if (emptyEl) emptyEl.classList.remove('d-none');
     }
     if (groupComboboxInput.value.length > 0) {
       if (groupClearBtn) groupClearBtn.classList.remove('d-none');
@@ -534,14 +549,17 @@ async function extractNumbers(sourceType, textId, fileId, defaultCodeId) {
     const data = await file.arrayBuffer();
     const workbook = XLSX.read(data, { type: 'array' });
     const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-    const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
+    const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, raw: false });
 
     rows.forEach(row => {
       if (Array.isArray(row)) {
         row.forEach(cell => {
           if (cell !== undefined && cell !== null) {
             const cellStr = cell.toString().trim();
-            if (/\d{7,}/.test(cellStr)) rawNumbers.push(cellStr);
+            const cellDigits = cellStr.replace(/\D/g, '');
+            if (cellDigits.length >= 10 && cellDigits.length <= 15) {
+              rawNumbers.push(cellStr);
+            }
           }
         });
       }
@@ -573,6 +591,7 @@ async function startBulkAdd() {
   isProcessing = true;
   startBtn.disabled = true;
   stopBtn.disabled = false;
+  setTaskStatus('running');
 
   appendLog(`Queued ${numbers.length} numbers to add with ${delaySeconds}s delay.`, 'info');
 
@@ -588,12 +607,14 @@ async function startBulkAdd() {
       isProcessing = false;
       startBtn.disabled = false;
       stopBtn.disabled = true;
+      setTaskStatus('idle');
     }
   } catch (err) {
     appendLog(`Request error: ${err.message}`, 'error');
     isProcessing = false;
     startBtn.disabled = false;
     stopBtn.disabled = true;
+    setTaskStatus('idle');
   }
 }
 
@@ -659,13 +680,13 @@ function renderGroupChecklist(groups) {
     const isChecked = selectedMsgGroups.has(g.id);
     html += `
       <div class="bulk-group-row ${isChecked ? 'selected' : ''}" data-id="${g.id}">
-        <div class="form-check m-0 d-flex align-items-center gap-2">
-          <input class="form-check-input group-checkbox m-0" type="checkbox" value="${g.id}" id="chk_${g.id}" ${isChecked ? 'checked' : ''}>
-          <label class="form-check-label small fw-semibold text-dark text-truncate" for="chk_${g.id}" style="max-width: 220px; cursor: pointer;">
+        <div class="form-check m-0 d-flex align-items-center gap-2 min-w-0" style="flex: 1; overflow: hidden;">
+          <input class="form-check-input group-checkbox m-0 flex-shrink-0" type="checkbox" value="${g.id}" id="chk_${g.id}" ${isChecked ? 'checked' : ''}>
+          <span class="form-check-label small fw-semibold text-dark text-truncate" style="cursor: pointer;" title="${escapeHtml(g.name)}">
             ${escapeHtml(g.name)}
-          </label>
+          </span>
         </div>
-        <span class="badge bg-light text-secondary border font-monospace" style="font-size: 0.72rem;">
+        <span class="badge bg-light text-secondary border font-monospace ms-2 flex-shrink-0" style="font-size: 0.72rem;">
           <i class="bi bi-people me-1"></i>${g.participantsCount || 0}
         </span>
       </div>
@@ -786,28 +807,31 @@ function formatFileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function getFileIconInfo(file) {
+function getFileTypeMeta(file) {
   const type = (file.type || '').toLowerCase();
   const name = (file.name || '').toLowerCase();
-  if (type === 'application/pdf' || name.endsWith('.pdf')) {
-    return { icon: 'bi-file-earmark-pdf-fill', colorClass: 'text-danger' };
+  if (type.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|svg)$/.test(name)) {
+    return { icon: 'bi-image-fill', colorClass: 'text-success', tag: 'IMAGE', tagClass: 'bg-success-subtle text-success' };
   }
-  if (type.startsWith('video/') || /\.(mp4|mov|avi|mkv|webm)$/.test(name)) {
-    return { icon: 'bi-film', colorClass: 'text-primary' };
+  if (type === 'application/pdf' || name.endsWith('.pdf')) {
+    return { icon: 'bi-file-earmark-pdf-fill', colorClass: 'text-danger', tag: 'PDF', tagClass: 'bg-danger-subtle text-danger' };
+  }
+  if (type.startsWith('video/') || /\.(mp4|mov|avi|mkv|webm|3gp)$/.test(name)) {
+    return { icon: 'bi-film', colorClass: 'text-primary', tag: 'VIDEO', tagClass: 'bg-primary-subtle text-primary' };
   }
   if (type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac)$/.test(name)) {
-    return { icon: 'bi-music-note-beamed', colorClass: 'text-info' };
+    return { icon: 'bi-music-note-beamed', colorClass: 'text-info', tag: 'AUDIO', tagClass: 'bg-info-subtle text-info-emphasis' };
   }
   if (/\.(xlsx|xls|csv)$/.test(name)) {
-    return { icon: 'bi-file-earmark-spreadsheet-fill', colorClass: 'text-success' };
+    return { icon: 'bi-file-earmark-spreadsheet-fill', colorClass: 'text-success', tag: 'SHEET', tagClass: 'bg-success-subtle text-success' };
   }
   if (/\.(doc|docx)$/.test(name)) {
-    return { icon: 'bi-file-earmark-word-fill', colorClass: 'text-primary' };
+    return { icon: 'bi-file-earmark-word-fill', colorClass: 'text-primary', tag: 'DOC', tagClass: 'bg-primary-subtle text-primary' };
   }
   if (/\.(zip|rar|7z)$/.test(name)) {
-    return { icon: 'bi-file-earmark-zip-fill', colorClass: 'text-warning' };
+    return { icon: 'bi-file-earmark-zip-fill', colorClass: 'text-warning', tag: 'ZIP', tagClass: 'bg-warning-subtle text-warning-emphasis' };
   }
-  return { icon: 'bi-file-earmark-fill', colorClass: 'text-secondary' };
+  return { icon: 'bi-file-earmark-fill', colorClass: 'text-secondary', tag: 'FILE', tagClass: 'bg-secondary-subtle text-secondary' };
 }
 
 function addAttachmentFiles(fileList) {
@@ -851,14 +875,24 @@ function renderAttachmentList() {
   attachmentPreviewUrls = [];
   msgAttachmentList.innerHTML = '';
 
+  const count = selectedAttachments.length;
   if (clearAttachmentsBtn) {
-    if (selectedAttachments.length > 0) clearAttachmentsBtn.classList.remove('d-none');
+    if (count > 0) clearAttachmentsBtn.classList.remove('d-none');
     else clearAttachmentsBtn.classList.add('d-none');
+  }
+  if (msgAttachmentCountBadge) {
+    if (count > 0) {
+      msgAttachmentCountBadge.textContent = `${count} file${count === 1 ? '' : 's'} attached`;
+      msgAttachmentCountBadge.classList.remove('d-none');
+    } else {
+      msgAttachmentCountBadge.classList.add('d-none');
+    }
   }
 
   selectedAttachments.forEach((file, idx) => {
     const item = document.createElement('div');
     item.className = 'attachment-item';
+    const meta = getFileTypeMeta(file);
 
     let previewHtml = '';
     if ((file.type || '').startsWith('image/')) {
@@ -866,8 +900,7 @@ function renderAttachmentList() {
       attachmentPreviewUrls.push(objUrl);
       previewHtml = `<img src="${objUrl}" alt="${escapeHtml(file.name)}" class="attachment-thumb">`;
     } else {
-      const { icon, colorClass } = getFileIconInfo(file);
-      previewHtml = `<div class="attachment-icon-box"><i class="bi ${icon} ${colorClass}"></i></div>`;
+      previewHtml = `<div class="attachment-icon-box"><i class="bi ${meta.icon} ${meta.colorClass}"></i></div>`;
     }
 
     item.innerHTML = `
@@ -875,7 +908,10 @@ function renderAttachmentList() {
         ${previewHtml}
         <div class="min-w-0" style="overflow: hidden;">
           <div class="small fw-semibold text-dark text-truncate" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</div>
-          <small class="text-muted" style="font-size: 0.72rem;">${formatFileSize(file.size)}</small>
+          <div class="d-flex align-items-center gap-2 mt-1">
+            <span class="badge ${meta.tagClass}" style="font-size: 0.65rem;">${meta.tag}</span>
+            <small class="text-muted" style="font-size: 0.72rem;">${formatFileSize(file.size)}</small>
+          </div>
         </div>
       </div>
       <button type="button" class="bulk-remove-btn" title="Remove file" onclick="removeAttachment(${idx})">
@@ -885,6 +921,10 @@ function renderAttachmentList() {
     msgAttachmentList.appendChild(item);
   });
 }
+
+// Prevent accidental Electron window navigation if a dropped file misses the dropzone
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
 
 if (msgAttachmentDropzone && msgAttachmentInput) {
   msgAttachmentDropzone.addEventListener('click', () => {
@@ -938,10 +978,12 @@ async function startBulkSend() {
   }
 
   const delaySeconds = parseInt(document.getElementById('msgDelaySeconds').value) || 6;
+  const sendAsDocument = !!(sendAsDocumentCheckbox && sendAsDocumentCheckbox.checked);
 
   isProcessing = true;
   sendBtn.disabled = true;
   stopSendBtn.disabled = false;
+  setTaskStatus('running');
 
   const attachLabel = selectedAttachments.length ? ` with ${selectedAttachments.length} attachment(s)` : '';
   appendLog(`Sending bulk message${attachLabel} to ${targets.length} ${targetType} with ${delaySeconds}s delay...`, 'info');
@@ -952,8 +994,9 @@ async function startBulkSend() {
     formData.append('targets', JSON.stringify(targets));
     formData.append('message', message);
     formData.append('delaySeconds', delaySeconds);
+    formData.append('sendAsDocument', sendAsDocument ? 'true' : 'false');
     selectedAttachments.forEach((file) => {
-      formData.append('attachments', file);
+      formData.append('attachments', file, file.name);
     });
 
     const res = await fetch('/api/send-bulk', {
@@ -966,12 +1009,14 @@ async function startBulkSend() {
       isProcessing = false;
       sendBtn.disabled = false;
       stopSendBtn.disabled = true;
+      setTaskStatus('idle');
     }
   } catch (err) {
     appendLog(`Request error: ${err.message}`, 'error');
     isProcessing = false;
     sendBtn.disabled = false;
     stopSendBtn.disabled = true;
+    setTaskStatus('idle');
   }
 }
 

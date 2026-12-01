@@ -11,8 +11,8 @@ let serverInstance = null;
 
 function createWindow(port) {
   mainWindow = new BrowserWindow({
-    width: 1240,
-    height: 840,
+    width: 1340,
+    height: 860,
     minWidth: 960,
     minHeight: 650,
     title: 'WhatsApp Automation Hub - Developed by Sharief',
