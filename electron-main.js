@@ -1,14 +1,17 @@
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { autoUpdater } = require('electron-updater');
-
-// Configure autoUpdater logging and settings
-autoUpdater.autoDownload = true;
-autoUpdater.autoInstallOnAppQuit = true;
+let autoUpdater = null;
+try {
+  ({ autoUpdater } = require('electron-updater'));
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+} catch (err) {
+  console.warn('Auto-updater unavailable:', err.message);
+}
 
 let mainWindow = null;
-let serverInstance = null;
+let serverModule = null;
 
 function createWindow(port) {
   mainWindow = new BrowserWindow({
@@ -33,7 +36,7 @@ function createWindow(port) {
   });
 
   // Check for updates once window is ready in production
-  if (app.isPackaged) {
+  if (app.isPackaged && autoUpdater) {
     autoUpdater.checkForUpdatesAndNotify().catch((err) => {
       console.warn('Auto-updater check error:', err.message);
     });
@@ -41,26 +44,28 @@ function createWindow(port) {
 }
 
 // Auto-updater event handling
-autoUpdater.on('update-available', (info) => {
-  if (mainWindow) {
-    mainWindow.webContents.send('update-available', info.version);
-  }
-});
+if (autoUpdater) {
+  autoUpdater.on('update-available', (info) => {
+    if (mainWindow) {
+      mainWindow.webContents.send('update-available', info.version);
+    }
+  });
 
-autoUpdater.on('update-downloaded', (info) => {
-  dialog
-    .showMessageBox({
-      type: 'info',
-      title: 'Update Ready',
-      message: `Version ${info.version} has been downloaded. Restart now to install?`,
-      buttons: ['Restart Now', 'Later']
-    })
-    .then((result) => {
-      if (result.response === 0) {
-        autoUpdater.quitAndInstall();
-      }
-    });
-});
+  autoUpdater.on('update-downloaded', (info) => {
+    dialog
+      .showMessageBox({
+        type: 'info',
+        title: 'Update Ready',
+        message: `Version ${info.version} has been downloaded. Restart now to install?`,
+        buttons: ['Restart Now', 'Later']
+      })
+      .then((result) => {
+        if (result.response === 0) {
+          autoUpdater.quitAndInstall();
+        }
+      });
+  });
+}
 
 let activePort = 3000;
 
@@ -116,8 +121,12 @@ ipcMain.handle('open-report-file', async (_event, filePath) => {
 
 app.whenReady().then(async () => {
   try {
-    const { startServer } = require('./server.js');
-    activePort = await startServer(3000);
+    // Store WhatsApp auth & cache inside writable userData when running packaged installer
+    if (app.isPackaged) {
+      process.env.WA_DATA_DIR = app.getPath('userData');
+    }
+    serverModule = require('./server.js');
+    activePort = await serverModule.startServer(3000);
     console.log(`Electron launched server on port ${activePort}`);
     createWindow(activePort);
   } catch (err) {
@@ -136,6 +145,12 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.on('before-quit', () => {
-  // Kill any dangling processes if needed
+app.on('before-quit', async () => {
+  if (serverModule && typeof serverModule.shutdownServer === 'function') {
+    try {
+      await serverModule.shutdownServer();
+    } catch (e) {
+      console.warn('Shutdown cleanup error:', e.message);
+    }
+  }
 });

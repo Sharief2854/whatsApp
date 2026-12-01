@@ -1,6 +1,6 @@
 {
   "name": "whatsapp-automation-hub",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "WhatsApp Automation Hub - Developed by Sharief",
   "main": "electron-main.js",
   "scripts": {
@@ -41,6 +41,7 @@
   },
   "dependencies": {
     "cors": "^2.8.6",
+    "electron-updater": "^6.8.9",
     "express": "^5.3.0",
     "multer": "^2.4.0",
     "qrcode": "^1.5.4",
@@ -50,7 +51,6 @@
   },
   "devDependencies": {
     "electron": "^44.7.0",
-    "electron-builder": "^26.15.3",
-    "electron-updater": "^6.8.9"
+    "electron-builder": "^26.15.3"
   }
 }

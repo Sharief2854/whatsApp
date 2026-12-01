@@ -4,8 +4,60 @@ const { Server } = require('socket.io');
 const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
 const qrcode = require('qrcode');
 const path = require('path');
+const fs = require('fs');
 const multer = require('multer');
 const XLSX = require('xlsx');
+
+const dataBaseDir = process.env.WA_DATA_DIR || __dirname;
+const authDataPath = path.join(dataBaseDir, '.wwebjs_auth');
+const cacheDataPath = path.join(dataBaseDir, '.wwebjs_cache');
+
+function resolveBrowserExecutablePath() {
+  if (process.env.PUPPETEER_EXECUTABLE_PATH && fs.existsSync(process.env.PUPPETEER_EXECUTABLE_PATH)) {
+    return process.env.PUPPETEER_EXECUTABLE_PATH;
+  }
+
+  try {
+    const puppeteer = require('puppeteer');
+    if (puppeteer && typeof puppeteer.executablePath === 'function') {
+      const pupPath = puppeteer.executablePath();
+      if (pupPath && fs.existsSync(pupPath)) {
+        return pupPath;
+      }
+    }
+  } catch (e) {}
+
+  const candidates = [];
+  if (process.platform === 'win32') {
+    const pf = process.env.PROGRAMFILES || 'C:\\Program Files';
+    const pf86 = process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)';
+    const localAppData = process.env.LOCALAPPDATA || '';
+    candidates.push(
+      path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      localAppData ? path.join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe') : '',
+      path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      localAppData ? path.join(localAppData, 'Microsoft', 'Edge', 'Application', 'msedge.exe') : '',
+      path.join(pf, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+      localAppData ? path.join(localAppData, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe') : ''
+    );
+  } else if (process.platform === 'darwin') {
+    candidates.push(
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'
+    );
+  } else {
+    candidates.push('/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge');
+  }
+
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
 
 const app = express();
 const server = http.createServer(app);
@@ -116,10 +168,27 @@ function initWhatsAppClient() {
 
   if (process.env.PUPPETEER_EXECUTABLE_PATH) {
     puppeteerOptions.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
+  } else {
+    const resolvedBrowser = resolveBrowserExecutablePath();
+    if (resolvedBrowser) {
+      puppeteerOptions.executablePath = resolvedBrowser;
+      console.log('Using browser executable:', resolvedBrowser);
+    } else {
+      const msg = 'No Chrome or Microsoft Edge installation was found. Please install Google Chrome or Microsoft Edge.';
+      console.error(msg);
+      io.emit('log', { message: msg, type: 'error' });
+    }
   }
 
+  fs.mkdirSync(authDataPath, { recursive: true });
+  fs.mkdirSync(cacheDataPath, { recursive: true });
+
   client = new Client({
-    authStrategy: new LocalAuth({ dataPath: './.wwebjs_auth' }),
+    authStrategy: new LocalAuth({ dataPath: authDataPath }),
+    webVersionCache: {
+      type: 'local',
+      path: cacheDataPath
+    },
     puppeteer: puppeteerOptions
   });
 
@@ -732,10 +801,8 @@ app.post('/api/logout', async (req, res) => {
     }
 
     // Clear saved auth directory
-    const authDir = path.join(__dirname, '.wwebjs_auth');
-    const fs = require('fs');
-    if (fs.existsSync(authDir)) {
-      fs.rmSync(authDir, { recursive: true, force: true });
+    if (fs.existsSync(authDataPath)) {
+      fs.rmSync(authDataPath, { recursive: true, force: true });
     }
 
     io.emit('disconnected', 'Logged out successfully');
@@ -912,4 +979,16 @@ if (require.main === module) {
   startServer(defaultPort).catch(console.error);
 }
 
-module.exports = { startServer };
+async function shutdownServer() {
+  if (client) {
+    try {
+      await client.destroy();
+    } catch (e) {}
+    client = null;
+  }
+  if (server && server.listening) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+module.exports = { startServer, shutdownServer };
